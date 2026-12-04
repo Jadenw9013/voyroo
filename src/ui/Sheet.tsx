@@ -13,6 +13,7 @@ export function Sheet({
   onClose,
   title,
   headerAction,
+  aboveContent,
   children,
   footer,
   wide,
@@ -22,6 +23,8 @@ export function Sheet({
   onClose: () => void;
   title: string;
   headerAction?: ReactNode;
+  /** Kept directly below the title while the rest of the sheet scrolls. */
+  aboveContent?: ReactNode;
   children: ReactNode;
   /** Pinned under the scrolling content: the composer's input, a Save button. */
   footer?: ReactNode;
@@ -87,6 +90,7 @@ export function Sheet({
               <Icon name="close" />
             </button>
           </div>
+          {aboveContent && <div className="max-h-[52dvh] shrink-0 overflow-y-auto border-b border-line px-5 pb-3">{aboveContent}</div>}
           <div className={conversation ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 overflow-y-auto px-5 pb-4"}>{children}</div>
           {footer && <div className="border-t border-line px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{footer}</div>}
           {!footer && !conversation && <div className="pb-[env(safe-area-inset-bottom)]" />}

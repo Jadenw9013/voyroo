@@ -19,7 +19,7 @@ export function TripPasscode() {
         {passcodeAccess === "owner"
           ? "Copy the passcode to send to new members."
           : passcodeAccess === "current-passcode"
-            ? "Use the current passcode to set a new one. You can copy it after you save."
+            ? <><strong>Current code unavailable to copy.</strong> Changing it requires the current code.</>
             : "Sign in with the Google account that created this trip to copy or change the passcode."}
       </p>
       {passcodeAccess !== "member" && (
