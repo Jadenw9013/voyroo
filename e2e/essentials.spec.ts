@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { type Page } from "@playwright/test";
+import { addDays, todayIn } from "../src/domain/time";
 import { expect, test } from "./fixtures";
 
 /*
@@ -23,6 +24,28 @@ async function join(page: Page, name = "Sam") {
 
 const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "Main" }).getByRole("button", { name, exact: true });
 
+async function openUpcomingTrip(page: Page) {
+  const tz = "America/Guatemala";
+  const startDate = addDays(todayIn(tz), 2);
+  const endDate = addDays(startDate, 2);
+  const created = await page.request.post("/api/trips", { data: {
+    name: "Upcoming Guatemala trip", destination: "Guatemala City, Guatemala", startDate, endDate,
+    tz, homeTz: "America/Los_Angeles", currency: "GTQ", homeCurrency: "USD", me: "Sam", passcode: "test-weather-code",
+  } });
+  expect(created.status()).toBe(200);
+  const { id } = await created.json();
+  const trip = `/t/${id}`;
+  const added = await page.request.post(`/api${trip}/ops`, { data: { ops: [{
+    op: "item.add", item: {
+      id: "weather-stay", kind: "stay", title: "Test hotel", start: { date: startDate }, end: { date: endDate },
+      place: { name: "Test hotel", address: "Guatemala City, Guatemala", lat: 14.62763, lng: -90.51469 },
+    },
+  }] } });
+  expect(added.status()).toBe(200);
+  await page.goto(trip);
+  return { trip, id, startDate };
+}
+
 async function noSeriousProblems(page: Page, where: string) {
   const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
   const serious = r.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
@@ -37,7 +60,7 @@ async function clearEssentials(page: Page) {
 }
 
 test("weather in words on Today and Plan, in °F for a US group and °C on request, kept for offline", async ({ page }, testInfo) => {
-  await join(page);
+  const { id, startDate } = await openUpcomingTrip(page);
   const weather = page.getByRole("region", { name: "Weather" });
   // The first request compiles the weather route on a cold dev server.
   await expect(weather).toContainText("75° / 54°F", { timeout: 30_000 });
@@ -53,13 +76,14 @@ test("weather in words on Today and Plan, in °F for a US group and °C on reque
   await expect(weather).toContainText("24° / 12°C");
 
   await tab(page, "Plan").click();
-  await expect(page.locator("#day-2026-11-26")).toContainText("24° / 12°C");
+  const day = page.locator(`#day-${startDate}`);
+  await expect(day).toContainText("24° / 12°C");
   await expect(page.getByRole("link", { name: "Weather data by Open-Meteo.com" })).toBeVisible();
-  await page.locator("#day-2026-11-26").scrollIntoViewIfNeeded();
+  await day.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("plan-weather.png") });
 
-  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("trip:guatemala:weather") ?? "null"));
-  expect(kept.report.days["2026-11-26"].hi).toBe(24);
+  const kept = await page.evaluate((tripId) => JSON.parse(localStorage.getItem(`trip:${tripId}:weather`) ?? "null"), id);
+  expect(kept.report.days[startDate].hi).toBe(24);
   expect(typeof kept.report.asOf).toBe("number");
   // The phone keeps showing it with no connection.
   await page.context().setOffline(true);
@@ -133,13 +157,13 @@ test("essentials: one tap from Today, a draft that says verify, sources, correct
 for (const scheme of ["light", "dark"] as const) {
   test(`weather, essentials and the driver card have no serious accessibility problems (${scheme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
-    await join(page);
+    const { trip } = await openUpcomingTrip(page);
     await expect(page.getByRole("region", { name: "Weather" })).toBeVisible({ timeout: 30_000 });
     await noSeriousProblems(page, `Today (${scheme})`);
 
     const draft = { emergency: "Police: 110\nAmbulance: 128", water: "Bottled only", draftedOn: "2026-10-31", sources: [{ url: "https://travel.state.gov/", title: "travel.state.gov" }], checkedBy: null, checkedOn: null };
-    expect((await page.request.post("/api/t/guatemala/ops", { data: { ops: [{ op: "trip.update", set: { essentials: draft } }] } })).ok()).toBe(true);
-    await page.goto("/t/guatemala/trip/essentials");
+    expect((await page.request.post(`/api${trip}/ops`, { data: { ops: [{ op: "trip.update", set: { essentials: draft } }] } })).ok()).toBe(true);
+    await page.goto(`${trip}/trip/essentials`);
     const card = page.getByRole("region", { name: "Essentials" });
     await expect(card.getByRole("note")).toBeVisible();
     await noSeriousProblems(page, `Trip with unchecked essentials (${scheme})`);
@@ -149,7 +173,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.getByRole("status").getByRole("button", { name: "Dismiss" }).click();
     await noSeriousProblems(page, `Trip with checked essentials (${scheme})`);
 
-    await page.goto("/t/guatemala/item/lodging-atitlan");
+    await page.goto(`${trip}/item/weather-stay`);
     await page.getByRole("button", { name: "Show to driver" }).click();
     await expect(page.getByRole("dialog", { name: "Show to driver" })).toBeVisible();
     await noSeriousProblems(page, `Show to driver (${scheme})`);
