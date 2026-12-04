@@ -5,6 +5,7 @@ import { useTrip } from "@/client/store";
 import { Icon } from "@/ui/Icon";
 import { btn, field, label } from "@/ui/kit";
 import { Sheet } from "@/ui/Sheet";
+import { CopyPasscode } from "./CopyPasscode";
 
 export function ChangePasscode() {
   const { passcodeAccess } = useTrip();
@@ -26,7 +27,7 @@ function PasscodeSheet({ needsCurrent, onClose }: { needsCurrent: boolean; onClo
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [visible, setVisible] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
@@ -38,11 +39,12 @@ function PasscodeSheet({ needsCurrent, onClose }: { needsCurrent: boolean; onClo
     sending.current = true;
     setBusy(true);
     setError("");
+    const passcode = next.trim();
     try {
       const response = await fetch(`/api/t/${tripId}/me`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ newPasscode: next.trim(), ...(needsCurrent ? { passcode: current.trim() } : {}) }),
+        body: JSON.stringify({ newPasscode: passcode, ...(needsCurrent ? { passcode: current.trim() } : {}) }),
       });
       const body = await response.json().catch(() => null);
       if (!response.ok || body?.ok !== true) {
@@ -51,7 +53,7 @@ function PasscodeSheet({ needsCurrent, onClose }: { needsCurrent: boolean; onClo
       }
       setCurrent("");
       setNext("");
-      setSaved(true);
+      setSaved(passcode);
     } catch {
       setError("Couldn’t reach Voyroo. Check your connection and try again.");
     } finally {
@@ -66,10 +68,14 @@ function PasscodeSheet({ needsCurrent, onClose }: { needsCurrent: boolean; onClo
         <div className="flex flex-col items-start gap-3 pt-1">
           <p role="status" className="font-semibold text-accent">Passcode changed.</p>
           <p className="text-sm text-muted">Send the new passcode separately from the invite link.</p>
-          <button type="button" className={btn.primary} onClick={onClose}>Done</button>
+          <div className="flex flex-wrap items-start gap-2">
+            <CopyPasscode key="new" justSaved={saved} />
+            <button type="button" className={btn.secondary} onClick={onClose}>Done</button>
+          </div>
         </div>
       ) : (
         <form onSubmit={save} className="flex flex-col gap-3 pt-1">
+          {!needsCurrent && <CopyPasscode />}
           <p className="text-sm text-muted">New guests will need the new passcode. People already in the trip keep their access.</p>
           {needsCurrent && (
             <label className={label}>
@@ -81,12 +87,12 @@ function PasscodeSheet({ needsCurrent, onClose }: { needsCurrent: boolean; onClo
           <div>
             <label className={label}>
               New passcode
-              <input data-autofocus={needsCurrent ? undefined : true} type={visible ? "text" : "password"} value={next}
+              <input type={visible ? "text" : "password"} value={next}
                 onChange={(event) => setNext(event.target.value)} required minLength={4} maxLength={100}
                 autoComplete="new-password" autoCapitalize="none" spellCheck={false} disabled={busy} className={field} />
             </label>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm text-muted">4–100 characters</span>
+              <span className="text-sm text-muted">Use a phrase your group can remember, 4–100 characters.</span>
               <button type="button" className={btn.quiet} onClick={() => setVisible((show) => !show)}>
                 {visible ? "Hide passcode" : "Show passcode"}
               </button>
