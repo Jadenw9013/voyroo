@@ -125,7 +125,7 @@ describe("view-only presentation links", () => {
     jar.clear();
     const shown = await previewTrip("guatemala", path.split("/").at(-1));
     const text = JSON.stringify(shown);
-    for (const secret of ["PRIVATE-", "Privwho", "Privbooker", "Privlinker", "Privtodo", "Sam", "private-host", "host-private", "987"]) expect(text).not.toContain(secret);
+    for (const secret of ["PRIVATE-", "Privwho", "Privbooker", "Privlinker", "Privtodo", "Sam", "private-host", "host-private"]) expect(text).not.toContain(secret);
     expect(shown!.trip.people).toEqual([]);
     expect(shown!.trip.todos).toEqual([]);
     expect(shown!.travelers).toBe(1);

@@ -254,10 +254,10 @@ function TopBar({ onShare, onGo }: { onShare: () => void; onGo: (v: View) => voi
             type="button"
             aria-label="Share trip"
             onClick={onShare}
-            className="flex size-11 items-center justify-center gap-2 rounded-full text-ink hover:bg-sunken md:w-auto md:rounded-xl md:border md:border-line md:px-3 md:text-sm md:font-semibold"
+            className="flex size-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-line text-sm font-semibold text-ink hover:bg-sunken min-[360px]:w-auto min-[360px]:px-2.5 md:px-3"
           >
             <Icon name="share" className="size-5 md:size-4" />
-            <span className="hidden md:inline">Share trip</span>
+            <span className="hidden min-[360px]:inline">Share<span className="hidden md:inline"> trip</span></span>
           </button>
           <Link href="/?new=1" prefetch={false} className="hidden min-h-11 items-center gap-2 rounded-xl border border-line px-3 text-sm font-semibold text-ink hover:bg-sunken md:inline-flex">
             <Icon name="plus" className="size-4" />

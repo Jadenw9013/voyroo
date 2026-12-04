@@ -22,7 +22,7 @@ async function copyWhenReady(reading: Promise<string>, justSaved?: string) {
   await clipboard.writeText(await reading);
 }
 
-export function CopyPasscode({ justSaved }: { justSaved?: string }) {
+export function CopyPasscode({ justSaved, primary }: { justSaved?: string; primary?: boolean }) {
   const { tripId, online } = useTrip();
   const [feedback, setFeedback] = useState("");
   const [manual, setManual] = useState("");
@@ -60,7 +60,7 @@ export function CopyPasscode({ justSaved }: { justSaved?: string }) {
 
   return (
     <div className="min-w-0">
-      <button type="button" className={justSaved ? btn.primary : btn.secondary} onClick={() => void copy()} disabled={busy || (!justSaved && !online)}>
+      <button type="button" className={primary || justSaved ? btn.primary : btn.secondary} onClick={() => void copy()} disabled={busy || (!justSaved && !online)}>
         <Icon name="copy" className="size-4" />
         {busy ? "Copying…" : "Copy passcode"}
       </button>

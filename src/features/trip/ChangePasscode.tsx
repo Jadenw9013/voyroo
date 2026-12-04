@@ -7,14 +7,14 @@ import { btn, field, label } from "@/ui/kit";
 import { Sheet } from "@/ui/Sheet";
 import { CopyPasscode } from "./CopyPasscode";
 
-export function ChangePasscode() {
+export function ChangePasscode({ primary }: { primary?: boolean }) {
   const { passcodeAccess } = useTrip();
   const [open, setOpen] = useState(false);
   if (passcodeAccess === "member") return null;
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={btn.secondary}>
-        <Icon name="lock" className="size-4" />
+      <button type="button" onClick={() => setOpen(true)} className={primary ? btn.primary : btn.secondary}>
+        <Icon name="pencil" className="size-4" />
         Change passcode
       </button>
       {open && <PasscodeSheet needsCurrent={passcodeAccess === "current-passcode"} onClose={() => setOpen(false)} />}

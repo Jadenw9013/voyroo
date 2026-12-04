@@ -13,8 +13,8 @@ import { btn, field, label, SectionTitle } from "@/ui/kit";
 import { Sheet } from "@/ui/Sheet";
 import { AccountPanel } from "../account/AccountPanel";
 import { Essentials } from "../essentials/Essentials";
-import { ChangePasscode } from "./ChangePasscode";
 import { ShareTrip } from "./ShareTrip";
+import { TripPasscode } from "./TripPasscode";
 
 /** Trip: essentials, details, people and invites, trip-wide notes, costs, what changed, and display settings. */
 export function TripSettings({ section }: { section?: "essentials" } = {}) {
@@ -30,14 +30,13 @@ export function TripSettings({ section }: { section?: "essentials" } = {}) {
             {formatRange(trip.startDate, trip.endDate)} in {trip.destination}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => setEditing(true)} className={btn.secondary}>
-            <Icon name="pencil" className="size-4" />
-            Edit trip details
-          </button>
-          <ChangePasscode />
-        </div>
+        <button type="button" onClick={() => setEditing(true)} className={btn.secondary}>
+          <Icon name="pencil" className="size-4" />
+          Edit trip details
+        </button>
       </header>
+
+      <TripPasscode />
 
       <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-2">
         <div className="flex flex-col gap-8">
