@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, createHmac, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { cookies } from "next/headers";
 import { getStore, redisEnv } from "./db";
@@ -40,6 +40,35 @@ function secret(): string {
 }
 
 const sign = (payload: string) => createHmac("sha256", secret()).update(payload).digest("base64url");
+
+const passcodeKey = () => createHmac("sha256", secret()).update("voyroo invite passcode v1").digest();
+
+/** Attach the owner's encrypted copy to the existing hash so both rotate atomically. */
+export async function storePasscode(passcode: string, tripId: string, owner: string | undefined): Promise<string> {
+  const hash = await hashPasscode(passcode);
+  if (!owner) return hash;
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", passcodeKey(), iv);
+  cipher.setAAD(Buffer.from(`${tripId}:${owner}:${hash}`));
+  const data = Buffer.concat([cipher.update(passcode, "utf8"), cipher.final()]);
+  return [hash, "v1", iv.toString("base64url"), cipher.getAuthTag().toString("base64url"), data.toString("base64url")].join("$");
+}
+
+/** Legacy hashes and copies encrypted with an older key can still verify a join. */
+export function recoverPasscode(stored: string, tripId: string, owner: string): string | null {
+  const parts = stored.split("$");
+  if (parts.length !== 7 || parts[0] !== "scrypt" || parts[3] !== "v1") return null;
+  const [iv, tag, data] = parts.slice(4).map((part) => Buffer.from(part, "base64url"));
+  if (iv.length !== 12 || tag.length !== 16) return null;
+  try {
+    const decipher = createDecipheriv("aes-256-gcm", passcodeKey(), iv);
+    decipher.setAAD(Buffer.from(`${tripId}:${owner}:${parts.slice(0, 3).join("$")}`));
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
+}
 
 export const cookieName = (tripId: string) => `trip_${tripId}`;
 

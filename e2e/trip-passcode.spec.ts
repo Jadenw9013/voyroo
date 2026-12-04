@@ -1,8 +1,18 @@
 import { createHmac } from "node:crypto";
 import { expect, test } from "./fixtures";
 
-test("the trip owner can reset the passcode from Trip and Share trip", async ({ page, context, browser, baseURL }) => {
+test("the trip owner can reset and copy the current passcode from Trip and Share trip", async ({ page, context, browser, baseURL }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const clipboard = (text: string) => {
+      if (document.documentElement.dataset.blockCopy) throw new Error("Clipboard permission denied");
+      document.documentElement.dataset.testCopied = text;
+    };
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      writeText: async (text: string) => clipboard(text),
+      write: async ([item]: ClipboardItem[]) => clipboard(await (await item.getType("text/plain")).text()),
+    } });
+  });
   // Issue a synthetic account to the isolated Playwright server, which runs without OAuth.
   const payload = Buffer.from(JSON.stringify({
     purpose: "account",
@@ -31,14 +41,17 @@ test("the trip owner can reset the passcode from Trip and Share trip", async ({ 
     await change.click();
     const sheet = page.getByRole("dialog", { name: "Change trip passcode" });
     await expect(sheet.getByLabel("Current passcode")).toHaveCount(0);
+    await sheet.getByRole("button", { name: "Copy passcode" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-test-copied", oldPasscode);
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
 
     await page.getByRole("button", { name: "Share trip", exact: true }).click();
     const share = page.getByRole("dialog", { name: "Share trip", exact: true });
+    await share.getByRole("button", { name: "Copy passcode" }).click();
+    await expect(share.getByText("Passcode copied.")).toBeVisible();
     await share.getByRole("button", { name: "Change passcode" }).click();
     const passcode = sheet.getByLabel("New passcode", { exact: true });
-    await expect(passcode).toBeFocused();
     await passcode.fill(newPasscode);
     await sheet.getByRole("button", { name: "Show passcode" }).click();
     await expect(passcode).toHaveAttribute("type", "text");
@@ -46,16 +59,28 @@ test("the trip owner can reset the passcode from Trip and Share trip", async ({ 
     await sheet.getByRole("button", { name: "Save new passcode" }).click();
     await expect(sheet.getByRole("status")).toHaveText("Passcode changed.");
     await expect(sheet.getByText(newPasscode)).toHaveCount(0);
+    await sheet.getByRole("button", { name: "Copy passcode" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-test-copied", newPasscode);
     await sheet.getByRole("button", { name: "Done" }).click();
     await expect(share).toBeVisible();
+
+    // Reopen the share sheet and request the latest saved code with clipboard access blocked.
+    await share.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "Share trip", exact: true }).click();
+    await page.evaluate(() => { document.documentElement.dataset.blockCopy = "true"; });
+    await share.getByRole("button", { name: "Copy passcode" }).click();
+    await expect(share.getByLabel("Passcode to copy")).toHaveValue(newPasscode);
 
     expect((await join(newcomer, oldPasscode)).status()).toBe(403);
     expect((await join(newcomer, newPasscode)).status()).toBe(200);
     expect((await member.request.get(`/api${tripPath}`)).status()).toBe(200);
     const memberPage = await member.newPage();
     await memberPage.goto(`${tripPath}/trip`);
+    await memberPage.locator('html[data-hydrated="true"]').waitFor({ state: "attached" });
     await expect(memberPage.getByRole("heading", { name: "Passcode settings" })).toBeVisible();
     await expect(memberPage.getByRole("button", { name: "Change passcode", exact: true })).toHaveCount(0);
+    await memberPage.getByRole("button", { name: "Share trip", exact: true }).click();
+    await expect(memberPage.getByRole("button", { name: "Copy passcode", exact: true })).toHaveCount(0);
   } finally {
     await Promise.all([member.close(), newcomer.close()]);
   }

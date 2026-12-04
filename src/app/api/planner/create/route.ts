@@ -4,7 +4,7 @@ import { z } from "zod";
 import { stripCards, tripProblems } from "@/domain/change";
 import { PlannerSnapshotSchema, plannerProblems, plannerTrip } from "@/domain/planner";
 import { isZone } from "@/domain/time";
-import { hashPasscode, newTripId, readAccount, readSession, writeSession } from "@/server/auth";
+import { newTripId, readAccount, readSession, storePasscode, writeSession } from "@/server/auth";
 import { firstName, getStore, jsonError, rateLimit, readJson, sameSite } from "@/server/http";
 import { resolveContextualPhotoUrl } from "@/server/photos";
 
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
   const existing = await getStore().get(id);
   if (existing) return await readSession(id) ? NextResponse.json({ ok: true, id, passcode: null }) : jsonError(409, "This trip has already been saved. Open it from Your trips.");
   const passcode = randomBytes(9).toString("base64url");
-  if (!await getStore().create(trip, await hashPasscode(passcode), account?.id)) return jsonError(409, "This trip is already being saved. Try again.");
+  if (!await getStore().create(trip, await storePasscode(passcode, id, account?.id), account?.id)) return jsonError(409, "This trip is already being saved. Try again.");
   await writeSession({ tripId: id, name });
   if (account) await getStore().setPlanner(account.id, "");
   return NextResponse.json({ ok: true, id, passcode }, { headers: { "Cache-Control": "no-store" } });

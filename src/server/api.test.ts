@@ -19,11 +19,12 @@ const undoRoute = await import("@/app/api/t/[tripId]/undo/route");
 const tripsRoute = await import("@/app/api/trips/route");
 const previewRoute = await import("@/app/api/t/[tripId]/preview/route");
 const meRoute = await import("@/app/api/t/[tripId]/me/route");
+const passcodeRoute = await import("@/app/api/t/[tripId]/passcode/route");
 const unfurlRoute = await import("@/app/api/t/[tripId]/unfurl/route");
 const publicRoute = await import("@/app/api/p/[tripId]/[token]/route");
 const { previewTrip, publicTrip } = await import("./preview");
 const { getStore } = await import("./db");
-const { ACCOUNT_COOKIE, hashPasscode, seal } = await import("./auth");
+const { ACCOUNT_COOKIE, hashPasscode, recoverPasscode, seal } = await import("./auth");
 const { readJson, requester } = await import("./http");
 
 const ctx = (tripId = "guatemala") => ({ params: Promise.resolve({ tripId }) });
@@ -310,17 +311,30 @@ describe("changing the passcode", () => {
     const trip = { schema: 2 as const, id: "owned-trip", name: "Owned", destination: "Lima", startDate: "2027-03-01", endDate: "2027-03-03", tz: "America/Lima", currency: "PEN", people: ["Ana"], items: [], todos: [] };
     await store.create(trip, await hashPasscode("generated-pass"), "a".repeat(64));
     await store.rememberTrip("a".repeat(64), "owned-trip", "Ana");
-    jar.set(ACCOUNT_COOKIE, seal("account", { id: "a".repeat(64), name: "Ana", email: "ana@example.com" }, 600));
     const owned = ctx("owned-trip");
+    const copy = (headers?: Record<string, string>) => passcodeRoute.POST(post({}, headers), owned);
+    expect((await copy()).status).toBe(401);
+    jar.set(ACCOUNT_COOKIE, seal("account", { id: "a".repeat(64), name: "Ana", email: "ana@example.com" }, 600));
+    expect(await (await copy()).json()).toEqual({ passcode: null });
+    expect((await copy({ "sec-fetch-site": "cross-site" })).status).toBe(403);
     expect((await meRoute.POST(post({ newPasscode: "new-pass" }, { "sec-fetch-site": "cross-site" }), owned)).status).toBe(403);
     expect((await meRoute.POST(post({ newPasscode: "new-pass" }), owned)).status).toBe(200);
+    const copied = await copy();
+    expect(copied.headers.get("Cache-Control")).toContain("no-store");
+    expect(await copied.json()).toEqual({ passcode: "new-pass" });
+    const record = (await store.getPass("owned-trip"))!;
+    expect(record).not.toContain("new-pass");
+    expect(recoverPasscode(record, "other-trip", "a".repeat(64))).toBeNull();
+    expect(recoverPasscode(record, "owned-trip", "b".repeat(64))).toBeNull();
     jar.set(ACCOUNT_COOKIE, seal("account", { id: "b".repeat(64), name: "Bo", email: "bo@example.com" }, 600));
     await store.rememberTrip("b".repeat(64), "owned-trip", "Bo");
+    expect((await copy()).status).toBe(403);
     expect((await meRoute.POST(post({ passcode: "new-pass", newPasscode: "bo-pass" }), owned)).status).toBe(403);
     jar.clear();
     expect((await joinRoute.POST(post({ name: "Ana", passcode: "generated-pass" }), owned)).status).toBe(403);
     expect((await joinRoute.POST(post({ name: "Ana", passcode: "new-pass" }), owned)).status).toBe(200);
     expect((await meRoute.POST(post({ passcode: "new-pass", newPasscode: "guest-pass" }), owned)).status).toBe(403);
+    expect((await copy()).status).toBe(403);
   });
 
   it("does not overwrite a passcode changed after the previous one was checked", async () => {

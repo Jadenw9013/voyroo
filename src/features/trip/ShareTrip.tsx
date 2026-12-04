@@ -7,10 +7,11 @@ import { Icon } from "@/ui/Icon";
 import { Sheet } from "@/ui/Sheet";
 import { btn, field, label } from "@/ui/kit";
 import { ChangePasscode } from "./ChangePasscode";
+import { CopyPasscode } from "./CopyPasscode";
 
 /** Share the live workspace or a readable copy for the group chat. */
 export function ShareTrip({ onClose }: { onClose: () => void }) {
-  const { trip, tripId } = useTrip();
+  const { trip, tripId, passcodeAccess } = useTrip();
   const [status, setStatus] = useState("");
   const [manual, setManual] = useState("");
   const [viewPath, setViewPath] = useState<string | null>(null);
@@ -81,6 +82,7 @@ export function ShareTrip({ onClose }: { onClose: () => void }) {
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className={btn.primary} onClick={() => void share()}><Icon name="share" />Share invite</button>
         <button type="button" className={btn.secondary} onClick={() => void copy(invitation, "Invite copied. Paste it into your group chat.")}><Icon name="copy" />Copy invite</button>
+        {passcodeAccess === "owner" && <CopyPasscode />}
         <ChangePasscode />
       </div>
     </section>

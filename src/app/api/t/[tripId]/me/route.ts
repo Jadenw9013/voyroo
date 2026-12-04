@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkPasscode, hashPasscode, passcodeAccess, writeSession } from "@/server/auth";
+import { checkPasscode, passcodeAccess, storePasscode, writeSession } from "@/server/auth";
 import { firstName, getStore, jsonError, readJson, requester, requireSession } from "@/server/http";
 
 const MAX_TRIES = 10;
@@ -31,7 +31,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ tri
         return jsonError(403, "The current passcode doesn't match.", { field: "passcode" });
       }
     }
-    if (!(await store.replacePass(tripId, stored, await hashPasscode(newPasscode.trim())))) {
+    const next = await storePasscode(newPasscode.trim(), tripId, access === "owner" ? auth.session.accountId : undefined);
+    if (!(await store.replacePass(tripId, stored, next))) {
       return jsonError(409, "Someone just changed the passcode. Check with the group and try again.");
     }
     return NextResponse.json({ ok: true });
