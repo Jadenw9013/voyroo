@@ -66,9 +66,8 @@ export function ShareTrip({ onClose }: { onClose: () => void }) {
     finally { setBusy(false); }
   }
 
-  return <Sheet open onClose={onClose} title="Share trip">
-    <TripPasscode />
-    <section className="mt-4 rounded-2xl border border-line p-4">
+  return <Sheet open onClose={onClose} title="Share trip" aboveContent={<TripPasscode />}>
+    <section className="mt-3 rounded-2xl border border-line p-4">
       <h3 className="font-bold">Plan together</h3>
       <p className="my-2 text-sm text-muted">Everyone joins the same trip and sees the latest changes. Send your trip passcode separately. Once they join with Google, the trip stays in their account.</p>
       <label className={label}>Trip invite link<input className={`${field} mt-1`} readOnly value={invite} onFocus={(event) => event.currentTarget.select()} /></label>

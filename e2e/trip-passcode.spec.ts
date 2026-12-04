@@ -60,6 +60,11 @@ test("the trip owner can reset and copy the current passcode from Trip and Share
     const share = page.getByRole("dialog", { name: "Share trip", exact: true });
     const copyFromShare = share.getByRole("button", { name: "Copy passcode" });
     await expect(copyFromShare).toBeInViewport({ ratio: 1 });
+    const copyItinerary = share.getByRole("button", { name: "Copy itinerary", exact: true });
+    await expect(copyItinerary).not.toBeInViewport();
+    await copyItinerary.scrollIntoViewIfNeeded();
+    await expect(copyItinerary).toBeInViewport({ ratio: 1 });
+    await expect(copyFromShare).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: info.outputPath("share-trip-passcode.png") });
     await copyFromShare.click();
     await expect(share.getByText("Passcode copied.")).toBeVisible();
@@ -100,7 +105,7 @@ test("the trip owner can reset and copy the current passcode from Trip and Share
   }
 });
 
-test("a trip without a recorded owner shows how to change and copy its passcode", async ({ page }) => {
+test("a trip without a recorded owner keeps passcode availability visible while sharing", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 660 });
   await captureClipboard(page);
   const created = await page.request.post("/api/trips", { data: {
@@ -111,10 +116,12 @@ test("a trip without a recorded owner shows how to change and copy its passcode"
   const { id } = await created.json();
   await page.goto(`/t/${id}/trip`);
   const passcode = page.getByRole("region", { name: "Trip passcode" });
-  await expect(passcode).toContainText("You can copy it after you save");
+  await expect(passcode).toContainText("Current code unavailable to copy.");
   await expect(passcode.getByRole("button", { name: "Copy passcode" })).toHaveCount(0);
   await page.getByRole("button", { name: "Share trip", exact: true }).click();
   const share = page.getByRole("dialog", { name: "Share trip", exact: true });
+  await share.getByRole("button", { name: "Copy itinerary", exact: true }).scrollIntoViewIfNeeded();
+  await expect(share.getByText("Current code unavailable to copy.")).toBeInViewport({ ratio: 1 });
   const change = share.getByRole("button", { name: "Change passcode", exact: true });
   await expect(change).toBeInViewport({ ratio: 1 });
   await change.click();
