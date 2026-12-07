@@ -13,7 +13,7 @@ import { Sheet } from "@/ui/Sheet";
  * big type, under "please take me to" in the local language. The same card
  * as in the app, without the trip's store behind it.
  */
-export function ShareDriver({ item, trip, tone = "default" }: { item: Item; trip: Pick<Trip, "tz" | "destination">; tone?: "default" | "ticket" }) {
+export function ShareDriver({ item, trip, tone = "default", className = "" }: { item: Item; trip: Pick<Trip, "tz" | "destination">; tone?: "default" | "ticket"; className?: string }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const phrase = driverPhrase(trip);
@@ -21,7 +21,7 @@ export function ShareDriver({ item, trip, tone = "default" }: { item: Item; trip
   const dir = directionsUrl(item.place, trip);
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={actionClass(tone)}>
+      <button type="button" onClick={() => setOpen(true)} className={`${actionClass(tone)} ${className}`}>
         <Icon name="bus" className="size-5" />
         Show to driver
       </button>
