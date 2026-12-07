@@ -12,7 +12,7 @@ import { dayLegs, describeLeg, routeKeys } from "@/domain/travel";
 import { daysBetween, formatDay, formatDuration, formatRange, formatTime, monthDay, todayIn, weekday, zoneName } from "@/domain/time";
 import type { Essentials, Item, Trip, When } from "@/domain/types";
 import type { TempUnit } from "@/domain/weather";
-import { actionClass } from "@/ui/action";
+import { actionClass, actionFill } from "@/ui/action";
 import { KIND_CHIP, KindChip, StatusPill } from "@/ui/badges";
 import { railList, StopMedia } from "@/ui/StopMedia";
 import { Brand } from "@/ui/Brand";
@@ -60,7 +60,10 @@ export default async function PreviewPage({ params }: { params: Promise<{ tripId
       <header className="border-b border-line bg-surface pt-[env(safe-area-inset-top)] print:hidden">
         <div className="mx-auto flex h-15 max-w-2xl items-center justify-between gap-3 px-4">
           <Brand linked={false} />
-          <PrintTrip />
+          {/* Printing is a computer job: on a phone it waits at the end of the page instead of leading it. */}
+          <div className="hidden sm:block">
+            <PrintTrip />
+          </div>
         </div>
       </header>
 
@@ -75,14 +78,15 @@ export default async function PreviewPage({ params }: { params: Promise<{ tripId
             {formatRange(trip.startDate, trip.endDate)}, {trip.startDate.slice(0, 4)}
             {travelers > 0 && `. ${travelers} ${travelers === 1 ? "person" : "people"} going`}.
           </p>
-          <p className="text-sm text-muted">Shared travel guide: view only, and it updates when the group changes the plan. Times are local to {trip.destination || trip.name}.</p>
+          <p className="text-base text-muted">Shared travel guide: view only, and it updates when the group changes the plan. Times are local to {trip.destination || trip.name}.</p>
         </section>
 
+        {/* Links down the page, in ink so they read as links, wrapping rather than squeezing on a narrow phone. */}
         <nav aria-label="On this page" className="-mt-4 print:hidden">
-          <ul className="flex gap-1 rounded-xl bg-sunken p-1">
+          <ul className="flex flex-wrap gap-2">
             {sections.map(([id, label]) => (
-              <li key={id} className="flex min-w-0 flex-1">
-                <a href={`#${id}`} className="flex min-h-11 w-full items-center justify-center rounded-lg px-2 text-base font-semibold text-muted hover:bg-surface hover:text-ink">
+              <li key={id}>
+                <a href={`#${id}`} className="inline-flex min-h-11 items-center rounded-full border border-line bg-surface px-4 text-base font-semibold text-ink hover:bg-sunken">
                   {label}
                 </a>
               </li>
@@ -123,7 +127,10 @@ export default async function PreviewPage({ params }: { params: Promise<{ tripId
 
         {essentials && <EssentialsSection e={essentials} />}
 
-        <footer className="flex flex-col gap-1 border-t border-line pt-6 text-sm text-muted print:hidden">
+        <footer className="flex flex-col gap-1 border-t border-line pt-6 text-base text-muted print:hidden">
+          <div className="mb-3 sm:hidden">
+            <PrintTrip />
+          </div>
           <p>
             Have the passcode?{" "}
             <a href={`/t/${encodeURIComponent(tripId)}/join`} className="inline-flex min-h-11 items-center font-semibold text-accent underline underline-offset-2">
@@ -219,24 +226,24 @@ function Ticket({ trip, row, label, until }: { trip: Trip; row: Row; label: stri
       {(dir || c?.phone || c?.whatsapp || (row.part === "start" && drivable(item))) && (
         <div className="perforation mx-5 flex flex-wrap gap-2 pt-4 pb-5">
           {dir && (
-            <a href={dir} target="_blank" rel="noreferrer" className={actionClass("ticket")}>
+            <a href={dir} target="_blank" rel="noreferrer" className={`${actionClass("ticket")} ${actionFill}`}>
               <Icon name="directions" className="size-5" />
               Directions
             </a>
           )}
           {c?.phone && (
-            <a href={telUrl(c.phone)} className={actionClass("ticket")}>
+            <a href={telUrl(c.phone)} className={`${actionClass("ticket")} ${actionFill}`}>
               <Icon name="phone" className="size-5" />
               Call
             </a>
           )}
           {c?.whatsapp && (
-            <a href={whatsappUrl(c.whatsapp)} target="_blank" rel="noreferrer" className={actionClass("ticket")}>
+            <a href={whatsappUrl(c.whatsapp)} target="_blank" rel="noreferrer" className={`${actionClass("ticket")} ${actionFill}`}>
               <Icon name="whatsapp" className="size-5" />
               WhatsApp
             </a>
           )}
-          {row.part === "start" && drivable(item) && <ShareDriver item={item} trip={{ tz: trip.tz, destination: trip.destination }} tone="ticket" />}
+          {row.part === "start" && drivable(item) && <ShareDriver item={item} trip={{ tz: trip.tz, destination: trip.destination }} tone="ticket" className={actionFill} />}
         </div>
       )}
     </div>
@@ -255,7 +262,7 @@ function Tonight({ trip, stay, day }: { trip: Trip; stay: Item; day: string }) {
         <KindChip kind={stay.kind} />
         <span className="min-w-0 flex-1 pt-1">
           <span className="block text-base leading-snug font-semibold">{stay.title}</span>
-          {(stay.place?.address || stay.place?.name) && <span className="block text-sm text-muted">{stay.place.address || stay.place.name}</span>}
+          {(stay.place?.address || stay.place?.name) && <span className="block text-base text-muted">{stay.place.address || stay.place.name}</span>}
         </span>
       </a>
       <Actions trip={trip} item={stay} part="start" />
@@ -275,19 +282,19 @@ function Day({ trip, date, today, last, legs, access, unit }: { trip: Trip; date
           {date === today && <span className="ml-2 text-base font-semibold text-muted">Today</span>}
         </h3>
         {stay && (
-          <p className="flex items-start gap-1.5 text-sm text-muted">
-            <Icon name="bed" className="mt-0.5 size-4 shrink-0" />
+          <p className="flex items-start gap-2 text-base text-muted">
+            <Icon name="bed" className="mt-0.5 size-5 shrink-0" />
             <span>
               {stay.title}
               {n && n.of > 1 ? `, night ${n.night} of ${n.of}` : ""}
             </span>
           </p>
         )}
-        {last && <p className="text-sm text-muted">Travel home</p>}
+        {last && <p className="text-base text-muted">Travel home</p>}
         <ShareWeatherLine tripId={access.tripId} token={access.token} date={date} unit={unit} />
       </div>
       {rows.length ? (
-        <ol className={railList(false)}>
+        <ol className={rows.length > 1 ? railList(false, false) : "-mx-2 flex flex-col"}>
           {rows.map((r) => (
             <FragmentRow key={r.key} leg={legs.get(`${date}:${r.key}`)}>
               <Stop trip={trip} item={r.item} row={r} access={access} />
@@ -304,16 +311,19 @@ function Day({ trip, date, today, last, legs, access, unit }: { trip: Trip; date
 function FragmentRow({ leg, children }: { leg?: Shown; children: ReactNode }) {
   return (
     <>
-      <LegRow shown={leg} />
+      <LegRow shown={leg} timeColumn={false} />
       {children}
     </>
   );
 }
 
 /**
- * One stop, read like a departure board. It unfolds (no script needed) to the
- * place's picture, what you can do (directions, call, WhatsApp, the driver
- * card, the booking, website, Instagram), when and where, and saved posts.
+ * One stop, read like a departure board: the picture, then the time over the
+ * title, so on a phone the words get the width instead of a time column. It
+ * unfolds (no script needed) to the place's picture, what you can do
+ * (directions, call, WhatsApp, the driver card, the booking, website,
+ * Instagram), when and where, and saved posts. No time means no time line:
+ * the stop keeps its place in the day.
  */
 function Stop({ trip, item, row, access }: { trip: Trip; item: Item; row?: Row; access: Access }) {
   const ending = row?.part === "end";
@@ -321,17 +331,17 @@ function Stop({ trip, item, row, access }: { trip: Trip; item: Item; row?: Row; 
   const place = item.place?.name || item.place?.address;
   const summary = (
     <>
-      {row && (
-        <span className="w-18 shrink-0 pt-1.5 text-sm leading-snug">
-          {row.when.time ? <time className="block font-bold whitespace-nowrap text-ink">{formatTime(row.when.time)}</time> : <span className="block text-muted">Anytime</span>}
-          {zone && <span className="block text-muted">{zone}</span>}
-        </span>
-      )}
       <StopMedia kind={item.kind} src={ending ? null : withAccess(itemPhotoUrl(item, trip), access)} dim={ending} />
-      <span className="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
-        <span className={`text-base leading-snug font-semibold ${ending ? "text-muted" : ""}`}>{row ? rowTitle(row) : item.title}</span>
-        {place && !ending && <span className="truncate text-sm text-muted">{place}</span>}
-        {!ending && statusOf(item) && <span className="flex flex-wrap gap-1.5">{statusOf(item)}</span>}
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        {row?.when.time && (
+          <span className="text-base leading-snug">
+            <time className="font-bold text-ink">{formatTime(row.when.time)}</time>
+            {zone && <span className="text-muted"> {zone}</span>}
+          </span>
+        )}
+        <span className={`text-lg leading-snug font-semibold ${ending ? "text-muted" : ""}`}>{row ? rowTitle(row) : item.title}</span>
+        {place && !ending && <span className="line-clamp-2 text-base text-muted">{place}</span>}
+        {!ending && statusOf(item) && <span className="mt-1 flex flex-wrap gap-1.5">{statusOf(item)}</span>}
       </span>
     </>
   );
@@ -352,7 +362,7 @@ function Stop({ trip, item, row, access }: { trip: Trip; item: Item; row?: Row; 
       <details id={`item-${item.id}`} className="group relative scroll-mt-4 rounded-xl open:bg-surface open:ring-1 open:ring-line">
         <summary className="flex min-h-14 cursor-pointer list-none items-start gap-3 rounded-xl px-2 py-2.5 hover:bg-sunken [&::-webkit-details-marker]:hidden">
           {summary}
-          <Icon name="chevronDown" className="mt-2.5 size-4 shrink-0 text-muted group-open:rotate-180" />
+          <Icon name="chevronDown" className="mt-1 size-5 shrink-0 text-muted group-open:rotate-180" />
         </summary>
         <div className="flex flex-col gap-4 px-2 pt-1 pb-4">
           {showPhoto && (
@@ -430,50 +440,50 @@ function Actions({ trip, item, part }: { trip: Trip; item: Item; part: Row["part
   const links: ReactNode[] = [];
   if (dir)
     links.push(
-      <a key="dir" href={dir} target="_blank" rel="noreferrer" className={actionClass()}>
+      <a key="dir" href={dir} target="_blank" rel="noreferrer" className={`${actionClass()} ${actionFill}`}>
         <Icon name="directions" className="size-5" />
         Directions
       </a>,
     );
   if (map)
     links.push(
-      <a key="map" href={map} target="_blank" rel="noreferrer" className={actionClass()}>
+      <a key="map" href={map} target="_blank" rel="noreferrer" className={`${actionClass()} ${actionFill}`}>
         <Icon name="pin" className="size-5" />
         Open in Maps
       </a>,
     );
   if (c?.phone)
     links.push(
-      <a key="call" href={telUrl(c.phone)} className={actionClass()}>
+      <a key="call" href={telUrl(c.phone)} className={`${actionClass()} ${actionFill}`}>
         <Icon name="phone" className="size-5" />
         Call
       </a>,
     );
   if (c?.whatsapp)
     links.push(
-      <a key="wa" href={whatsappUrl(c.whatsapp)} target="_blank" rel="noreferrer" className={actionClass()}>
+      <a key="wa" href={whatsappUrl(c.whatsapp)} target="_blank" rel="noreferrer" className={`${actionClass()} ${actionFill}`}>
         <Icon name="whatsapp" className="size-5" />
         WhatsApp
       </a>,
     );
-  if (drivable(item)) links.push(<ShareDriver key="driver" item={item} trip={{ tz: trip.tz, destination: trip.destination }} />);
+  if (drivable(item)) links.push(<ShareDriver key="driver" item={item} trip={{ tz: trip.tz, destination: trip.destination }} className={actionFill} />);
   if (b?.url)
     links.push(
-      <a key="book" href={b.url} target="_blank" rel="noreferrer" className={actionClass()}>
+      <a key="book" href={b.url} target="_blank" rel="noreferrer" className={`${actionClass()} ${actionFill}`}>
         <Icon name="ticket" className="size-5" />
         {b.state === "booked" ? "Booking page" : "Book online"}
       </a>,
     );
   if (c?.website)
     links.push(
-      <a key="web" href={c.website} target="_blank" rel="noreferrer" className={actionClass()}>
+      <a key="web" href={c.website} target="_blank" rel="noreferrer" className={`${actionClass()} ${actionFill}`}>
         <Icon name="globe" className="size-5" />
         Website
       </a>,
     );
   if (c?.instagram)
     links.push(
-      <a key="ig" href={instagramUrl(c.instagram)} target="_blank" rel="noreferrer" className={actionClass()}>
+      <a key="ig" href={instagramUrl(c.instagram)} target="_blank" rel="noreferrer" className={`${actionClass()} ${actionFill}`}>
         <Icon name="instagram" className="size-5" />
         Instagram
       </a>,

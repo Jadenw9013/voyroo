@@ -74,12 +74,12 @@ function TightLine({ info, className = "" }: { info: LegInfo; className?: string
  * the rail between the two pictures, the words in the text column. An <li>,
  * to sit in the day's list (see railList in src/ui/StopMedia.tsx).
  */
-export function LegRow({ shown }: { shown?: Shown }) {
+export function LegRow({ shown, timeColumn = true }: { shown?: Shown; timeColumn?: boolean }) {
   if (!shown) return null;
   const { leg, info } = shown;
   return (
-    <li className="relative flex min-h-10 flex-col justify-center py-1 pr-2 pl-40 text-sm text-muted">
-      <span aria-hidden="true" className="absolute top-1/2 left-30 flex size-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-canvas text-ink">
+    <li className={`relative flex min-h-10 flex-col justify-center py-1 pr-2 text-muted ${timeColumn ? "pl-40 text-sm" : "pl-19 text-base"}`}>
+      <span aria-hidden="true" className={`absolute top-1/2 flex size-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-canvas text-ink ${timeColumn ? "left-30" : "left-9"}`}>
         <Icon name={info.mode === "walk" ? "walk" : "car"} className="size-4" />
       </span>
       <span>

@@ -36,14 +36,23 @@ async function noSeriousProblems(page: Page, where: string) {
   expect(serious.map((v) => `${v.id}: ${v.nodes[0]?.target}`), where).toEqual([]);
 }
 
+const removeStops = (page: Page) => page.request.post("/api/t/guatemala/ops", { data: { ops: stops.map((s) => ({ op: "item.remove", id: s.id })) } });
+
+// Clears first too: if a run's cleanup is cut off (a dropped connection on a slow CI runner),
+// the stops stay in the shared trip and the retry's add would be refused as a duplicate.
+async function addStops(page: Page) {
+  await removeStops(page);
+  const added = await page.request.post("/api/t/guatemala/ops", { data: { ops: stops.map((item) => ({ op: "item.add", item })) } });
+  expect(added.ok()).toBe(true);
+}
+
 test.afterEach(async ({ page }) => {
-  await page.request.post("/api/t/guatemala/ops", { data: { ops: stops.map((s) => ({ op: "item.remove", id: s.id })) } });
+  await removeStops(page);
 });
 
 test("shows the drive between two stops, flags a tight gap, and keeps the route for offline", async ({ page, context }) => {
   await join(page);
-  const added = await page.request.post("/api/t/guatemala/ops", { data: { ops: stops.map((item) => ({ op: "item.add", item })) } });
-  expect(added.ok()).toBe(true);
+  await addStops(page);
 
   await page.goto(`/t/guatemala/day/${DAY}`);
   const today = leg(page);
@@ -96,8 +105,7 @@ test("shows the drive between two stops, flags a tight gap, and keeps the route 
 
 test("with no road times, shows a straight-line estimate that says so", async ({ page }) => {
   await join(page);
-  const added = await page.request.post("/api/t/guatemala/ops", { data: { ops: stops.map((item) => ({ op: "item.add", item })) } });
-  expect(added.ok()).toBe(true);
+  await addStops(page);
   // A server with no routing key set up.
   await page.route("**/api/t/guatemala/routes", (r) => r.fulfill({ json: { routes: {}, pending: 0, provider: null } }));
   await page.evaluate(() => localStorage.removeItem("trip:guatemala:routes"));

@@ -52,9 +52,15 @@ export function StopMedia({ kind, src, dim = false }: { kind: ItemKind; src?: st
  * ("11:30 AM" on one line) + 0.75rem gap + half of the 3.5rem picture =
  * 7.5rem (left-30). Text starts at 10rem (pl-40). The pictures are
  * positioned, so they paint over the rail.
+ *
+ * Without the time column (the viewing link, where the time sits above the
+ * title so a phone has room for the words): 0.5rem padding + half the
+ * picture = 2.25rem (left-9).
  */
 /** The list a day's rows go in, with its rail. `endsAtAdd`: the last row is the small "Add to …" stop. Class names in full, so Tailwind sees them. */
-export function railList(endsAtAdd: boolean): string {
+export function railList(endsAtAdd: boolean, timeColumn = true): string {
+  if (!timeColumn)
+    return "relative -mx-2 flex flex-col before:pointer-events-none before:absolute before:top-10 before:bottom-10 before:left-9 before:w-0.5 before:-translate-x-1/2 before:rounded-full before:bg-line";
   return endsAtAdd
     ? "relative -mx-2 flex flex-col before:pointer-events-none before:absolute before:top-10 before:bottom-6 before:left-30 before:w-0.5 before:-translate-x-1/2 before:rounded-full before:bg-line"
     : "relative -mx-2 flex flex-col before:pointer-events-none before:absolute before:top-10 before:bottom-10 before:left-30 before:w-0.5 before:-translate-x-1/2 before:rounded-full before:bg-line";
