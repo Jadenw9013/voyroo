@@ -67,7 +67,7 @@ export default async function PreviewPage({ params }: { params: Promise<{ tripId
       <main id="main" className="mx-auto flex max-w-6xl flex-col gap-9 px-5 pt-8 pb-[calc(4rem+env(safe-area-inset-bottom))] sm:gap-12 sm:px-8 sm:pt-10 lg:px-10">
         <section aria-labelledby="guide-title" className="grid items-center gap-6 md:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] md:gap-10 lg:gap-14">
           <div className="flex min-w-0 flex-col items-start gap-3 lg:gap-5">
-            <p className="text-base font-semibold text-accent">Shared travel guide</p>
+            <p className="text-base font-semibold text-accent">Shared travel guide · View only</p>
             <h1 id="guide-title" className="shared-guide-heading shared-guide-title wrap-anywhere">{trip.name}</h1>
             <p className="text-lg leading-snug text-muted">
               {formatRange(trip.startDate, trip.endDate)}, {trip.startDate.slice(0, 4)}
