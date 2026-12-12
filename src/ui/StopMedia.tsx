@@ -23,22 +23,25 @@ import { Icon, KIND_ICON } from "./Icon";
 /** Kinds whose row shows the place's picture. */
 export const PICTURED: ReadonlySet<ItemKind> = new Set(["stay", "activity", "food"]);
 
-export function StopMedia({ kind, src, dim = false }: { kind: ItemKind; src?: string | null; dim?: boolean }) {
+export function StopMedia({ kind, src, dim = false, layout = "rail" }: { kind: ItemKind; src?: string | null; dim?: boolean; layout?: "rail" | "guide" }) {
   const tint = KIND_CHIP[kind];
+  const guide = layout === "guide";
+  const size = guide ? "size-10 sm:size-12" : "size-14";
+  const shape = guide ? "rounded-sm" : "rounded-2xl";
   if (!src || !PICTURED.has(kind)) {
     return (
-      <span className={`chip relative flex size-14 shrink-0 items-center justify-center rounded-2xl ${tint} ${dim ? "opacity-60" : ""}`} title={KIND_LABEL[kind]}>
-        <Icon name={KIND_ICON[kind]} className="size-6" />
+      <span className={`chip relative flex shrink-0 items-center justify-center ${size} ${shape} ${guide ? "border border-line text-muted" : tint} ${dim ? "opacity-60" : ""}`} title={KIND_LABEL[kind]}>
+        <Icon name={KIND_ICON[kind]} className={guide ? "size-5" : "size-6"} />
       </span>
     );
   }
   return (
-    <span className={`relative size-14 shrink-0 ${dim ? "opacity-60" : ""}`}>
-      <span className={`absolute inset-0 flex items-center justify-center overflow-hidden rounded-2xl ${tint}`}>
+    <span className={`relative shrink-0 ${size} ${dim ? "opacity-60" : ""}`}>
+      <span className={`absolute inset-0 flex items-center justify-center overflow-hidden ${shape} ${guide ? "bg-sunken text-muted" : tint}`}>
         <Icon name={KIND_ICON[kind]} className="size-6" />
         <img src={src} alt="" width={56} height={56} loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />
       </span>
-      <span className={`chip absolute -right-1 -bottom-1 flex size-6 items-center justify-center rounded-full ring-2 ring-canvas ${tint}`} title={KIND_LABEL[kind]}>
+      <span className={`chip absolute -right-1 -bottom-1 flex items-center justify-center ring-2 ring-canvas ${guide ? "size-5 rounded-sm bg-surface text-ink" : `size-6 rounded-full ${tint}`}`} title={KIND_LABEL[kind]}>
         <Icon name={KIND_ICON[kind]} className="size-3.5" />
       </span>
     </span>

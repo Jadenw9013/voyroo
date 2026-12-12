@@ -1381,6 +1381,83 @@
   }
 }
 
+/* The shared guide pairs a book-style display face with the app's legible body type. */
+.shared-guide {
+  --guide-serif: Georgia, "Times New Roman", serif;
+}
+
+:root:not([data-sunlight]) .shared-guide {
+  --canvas: light-dark(#f6f3eb, #1c1e19);
+  --surface: light-dark(#fffdf7, #252720);
+  --sunken: light-dark(#eeebe0, #2c3026);
+  --ink: light-dark(#24281f, #f3efe5);
+  --muted: light-dark(#54584b, #dedbd0);
+  --line: light-dark(#cec9bc, #484d40);
+  --line-strong: light-dark(#7a7c6f, #8b9080);
+  --accent: light-dark(#345a43, #c6d4a5);
+  --on-accent: light-dark(#fffdf7, #20261a);
+  --ticket: light-dark(#e6eadb, #343d2c);
+  --on-ticket: light-dark(#263629, #edf0e5);
+  --ok: light-dark(#345a43, #f3efe5);
+  --todo: light-dark(#764b20, #e1be87);
+}
+
+.shared-guide-heading {
+  font-family: var(--guide-serif);
+  font-weight: 400;
+  letter-spacing: -0.035em;
+}
+
+.shared-guide-title {
+  font-size: clamp(2.875rem, 6.5vw, 5.25rem);
+  line-height: 1;
+}
+
+.shared-guide-stop {
+  display: grid;
+  grid-template:
+    "media info toggle" auto
+    / 2.5rem minmax(0, 1fr) 1.25rem;
+  align-items: start;
+  gap: 0.25rem 0.75rem;
+}
+
+.shared-guide-stop[data-scheduled] {
+  grid-template-areas:
+    "media time toggle"
+    "media info info";
+}
+
+.shared-guide-stop-time {
+  grid-area: time;
+}
+
+.shared-guide-stop-media {
+  display: flex;
+  grid-area: media;
+}
+
+.shared-guide-stop-info {
+  grid-area: info;
+}
+
+.shared-guide-stop-toggle {
+  grid-area: toggle;
+}
+
+@media (min-width: 40rem) {
+  .shared-guide-stop {
+    grid-template-columns: 3rem minmax(0, 1fr) 1.25rem;
+    column-gap: 1rem;
+  }
+
+  .shared-guide-stop[data-scheduled] {
+    grid-template:
+      "time media info toggle" auto
+      / 6rem 3rem minmax(0, 1fr) 1.25rem;
+  }
+}
+
 /* The viewing link prints as a plain itinerary: black on white, every stop's row, nothing to tap. */
 @media print {
   :root {

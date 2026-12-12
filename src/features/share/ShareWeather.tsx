@@ -48,9 +48,9 @@ export function ShareWeatherLine({ tripId, token, date, unit: fallback }: { trip
   const range = `${toUnit(w.hi, unit)}° / ${toUnit(w.lo, unit)}°${unit}`;
   const season = w.kind === "typical" && w.season ? `${w.season} season` : null;
   return (
-    <p className="flex items-start gap-1.5 text-sm text-muted">
-      <WeatherIcon sky={sky} className="mt-0.5 size-4 shrink-0" />
-      <span className="min-w-0">
+    <p className="flex items-start gap-2 text-base leading-relaxed text-muted">
+      <WeatherIcon sky={sky} className="mt-1 size-5 shrink-0" />
+      <span className="min-w-0 wrap-anywhere">
         <span className="tnum">
           {w.kind === "typical" ? `Typical: usually ${range}` : `${words}, ${range}`}
         </span>
