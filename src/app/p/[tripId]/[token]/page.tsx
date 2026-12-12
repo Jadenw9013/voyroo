@@ -14,7 +14,7 @@ import type { Essentials, Item, Trip, When } from "@/domain/types";
 import type { TempUnit } from "@/domain/weather";
 import { actionClass } from "@/ui/action";
 import { KIND_CHIP, KindChip, StatusPill } from "@/ui/badges";
-import { railList, StopMedia } from "@/ui/StopMedia";
+import { StopMedia } from "@/ui/StopMedia";
 import { Brand } from "@/ui/Brand";
 import { Icon, KIND_ICON, LINK_ICON } from "@/ui/Icon";
 import { ShareDriver } from "@/features/share/ShareDriver";
@@ -55,34 +55,35 @@ export default async function PreviewPage({ params }: { params: Promise<{ tripId
   ];
 
   return (
-    <div className="min-h-dvh bg-canvas text-ink">
+    <div className="shared-guide min-h-dvh bg-canvas text-ink">
       <PreviewUpdates key={`${tripId}:${token}`} version={state.version} />
-      <header className="border-b border-line bg-surface pt-[env(safe-area-inset-top)] print:hidden">
-        <div className="mx-auto flex h-15 max-w-2xl items-center justify-between gap-3 px-4">
+      <header className="border-b border-line pt-[env(safe-area-inset-top)] print:hidden">
+        <div className="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-3 px-5 sm:px-8 lg:px-10">
           <Brand linked={false} />
           <PrintTrip />
         </div>
       </header>
 
-      <main id="main" className="mx-auto flex max-w-2xl flex-col gap-10 px-4 pb-[calc(4rem+env(safe-area-inset-bottom))] sm:pt-6">
-        {/* The destination, first: a picture of where everyone's going, its space kept so the page doesn't jump when it arrives. */}
-        <div className="-mx-4 -mb-4 aspect-video overflow-hidden bg-sunken sm:mx-0 sm:rounded-2xl">
-          <img src={withAccess(tripCoverUrl(trip), access)} alt="" decoding="async" fetchPriority="high" className="size-full object-cover" />
-        </div>
-        <section className="flex flex-col gap-2">
-          <h1 className="text-3xl font-bold">{trip.name}</h1>
-          <p className="text-base">
-            {formatRange(trip.startDate, trip.endDate)}, {trip.startDate.slice(0, 4)}
-            {travelers > 0 && `. ${travelers} ${travelers === 1 ? "person" : "people"} going`}.
-          </p>
-          <p className="text-sm text-muted">Shared travel guide: view only, and it updates when the group changes the plan. Times are local to {trip.destination || trip.name}.</p>
+      <main id="main" className="mx-auto flex max-w-6xl flex-col gap-9 px-5 pt-8 pb-[calc(4rem+env(safe-area-inset-bottom))] sm:gap-12 sm:px-8 sm:pt-10 lg:px-10">
+        <section aria-labelledby="guide-title" className="grid items-center gap-6 md:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] md:gap-10 lg:gap-14">
+          <div className="flex min-w-0 flex-col items-start gap-3 lg:gap-5">
+            <p className="text-base font-semibold text-accent">Shared travel guide</p>
+            <h1 id="guide-title" className="shared-guide-heading shared-guide-title wrap-anywhere">{trip.name}</h1>
+            <p className="text-lg leading-snug text-muted">
+              {formatRange(trip.startDate, trip.endDate)}, {trip.startDate.slice(0, 4)}
+              {travelers > 0 && <span className="block text-base">{travelers} {travelers === 1 ? "person" : "people"} going</span>}
+            </p>
+          </div>
+          <div className="aspect-[4/3] overflow-hidden bg-sunken print:hidden">
+            <img src={withAccess(tripCoverUrl(trip), access)} alt="" decoding="async" fetchPriority="high" className="size-full object-cover" />
+          </div>
         </section>
 
-        <nav aria-label="On this page" className="-mt-4 print:hidden">
-          <ul className="flex gap-1 rounded-xl bg-sunken p-1">
+        <nav aria-label="On this page" className="-mt-3 border-y border-line print:hidden">
+          <ul className="flex flex-wrap gap-x-2 sm:gap-x-6">
             {sections.map(([id, label]) => (
-              <li key={id} className="flex min-w-0 flex-1">
-                <a href={`#${id}`} className="flex min-h-11 w-full items-center justify-center rounded-lg px-2 text-base font-semibold text-muted hover:bg-surface hover:text-ink">
+              <li key={id}>
+                <a href={`#${id}`} className="inline-flex min-h-12 items-center px-2 text-base font-semibold text-ink underline-offset-4 hover:underline sm:px-3">
                   {label}
                 </a>
               </li>
@@ -92,19 +93,20 @@ export default async function PreviewPage({ params }: { params: Promise<{ tripId
 
         {when !== "after" && <Upcoming trip={trip} today={today} now={now} when={when} />}
 
-        <section id="days" aria-labelledby="days-title" className="flex scroll-mt-4 flex-col gap-8">
-          <h2 id="days-title" className="text-2xl font-bold">
-            Day by day
-          </h2>
+        <section id="days" aria-labelledby="days-title" className="flex scroll-mt-4 flex-col gap-5 sm:gap-6">
+          <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
+            <h2 id="days-title" className="shared-guide-heading text-4xl leading-tight sm:text-5xl">Day by day</h2>
+            <p className="max-w-sm text-base leading-snug wrap-anywhere text-muted">Times are local to {trip.destination || trip.name} unless noted.</p>
+          </div>
           {days.map((d) => (
             <Day key={d} trip={trip} date={d} today={today} last={d === days.at(-1)} legs={legs} access={access} unit={tempUnit} />
           ))}
           {saved.length > 0 && (
-            <section aria-labelledby="ideas-title" className="flex flex-col gap-2">
-              <h3 id="ideas-title" className="border-b border-line pb-3 text-xl font-bold">
+            <section aria-labelledby="ideas-title" className="border-t border-line-strong pt-5">
+              <h3 id="ideas-title" className="shared-guide-heading mb-2 text-3xl leading-tight">
                 Ideas, no day yet
               </h3>
-              <ol className="-mx-2 flex flex-col">
+              <ol className="divide-y divide-line">
                 {saved.map((item) => (
                   <Stop key={item.id} trip={trip} item={item} access={access} />
                 ))}
@@ -115,7 +117,7 @@ export default async function PreviewPage({ params }: { params: Promise<{ tripId
         </section>
 
         <section id="map" aria-labelledby="map-title" className="flex scroll-mt-4 flex-col gap-3 print:hidden">
-          <h2 id="map-title" className="text-2xl font-bold">
+          <h2 id="map-title" className="shared-guide-heading text-4xl leading-tight">
             Map
           </h2>
           <ShareMap trip={trip} photo={access} />
@@ -169,8 +171,8 @@ function timeWords(when: When | null | undefined, trip: Trip): string | null {
 const rowTitle = (row: Row) => (rowVerb(row) ? `${rowVerb(row)}: ${row.item.title}` : row.item.title);
 
 function statusOf(item: Item) {
-  if (item.booking?.state === "booked") return <StatusPill status="booked" />;
-  if (item.booking?.state === "todo") return <StatusPill status="todo" />;
+  if (item.booking?.state === "booked") return <StatusPill status="booked" plain />;
+  if (item.booking?.state === "todo") return <StatusPill status="todo" plain />;
   return null;
 }
 
@@ -185,7 +187,7 @@ function Upcoming({ trip, today, now, when }: { trip: Trip; today: string; now: 
   const stay = when === "during" ? stayOn(trip, today) : null;
   return (
     <section id="today" aria-labelledby="today-title" className="flex scroll-mt-4 flex-col gap-4">
-      <h2 id="today-title" className="text-2xl font-bold">
+      <h2 id="today-title" className="shared-guide-heading text-4xl leading-tight">
         {when === "during" ? `Today, ${weekday(today, true)} ${monthDay(today)}` : "Before you go"}
       </h2>
       {row ? (
@@ -205,19 +207,23 @@ function Ticket({ trip, row, label, until }: { trip: Trip; row: Row; label: stri
   const c = item.contact;
   const zone = row.when.tz && row.when.tz !== trip.tz ? zoneName(row.when.tz) : null;
   return (
-    <div className="overflow-hidden rounded-3xl bg-ticket text-on-ticket shadow-lift">
-      <a href={`#item-${item.id}`} className="flex flex-col gap-1 px-5 pt-4 pb-5">
-        <span className="flex items-baseline justify-between gap-3 text-base font-bold">
-          <span>{label}</span>
-          {until && <span className="tnum font-semibold">{until}</span>}
+    <div className="border-l-2 border-accent bg-ticket text-on-ticket">
+      <a href={`#item-${item.id}`} className="grid gap-3 px-4 py-5 hover:underline hover:underline-offset-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] sm:items-center sm:gap-6 sm:px-6">
+        <span className="flex flex-col items-start gap-1">
+          <span className="flex flex-wrap items-baseline gap-x-2 text-base font-semibold">
+            <span>{label}</span>
+            {until && <span className="tnum">· {until}</span>}
+          </span>
+          <time dateTime={row.when.time ?? row.when.date} className="shared-guide-heading tnum text-4xl leading-none sm:text-5xl">{row.when.time ? formatTime(row.when.time) : formatDay(row.when.date)}</time>
+          {zone && <span className="text-base">{zone}</span>}
         </span>
-        <time className="tnum text-4xl leading-none font-bold sm:text-5xl">{row.when.time ? formatTime(row.when.time) : formatDay(row.when.date)}</time>
-        {zone && <span className="text-sm font-semibold">{zone}</span>}
-        <span className="mt-2 text-xl leading-snug font-bold">{rowTitle(row)}</span>
-        {place && <span className="text-base">{place}</span>}
+        <span className="flex min-w-0 flex-col gap-1">
+          <span className="text-2xl leading-snug font-bold wrap-anywhere">{rowTitle(row)}</span>
+          {place && <span className="text-base wrap-anywhere">{place}</span>}
+        </span>
       </a>
       {(dir || c?.phone || c?.whatsapp || (row.part === "start" && drivable(item))) && (
-        <div className="perforation mx-5 flex flex-wrap gap-2 pt-4 pb-5">
+        <div className="mx-4 flex flex-wrap gap-2 border-t border-line py-4 sm:mx-6">
           {dir && (
             <a href={dir} target="_blank" rel="noreferrer" className={actionClass("ticket")}>
               <Icon name="directions" className="size-5" />
@@ -246,16 +252,16 @@ function Ticket({ trip, row, label, until }: { trip: Trip; row: Row; label: stri
 function Tonight({ trip, stay, day }: { trip: Trip; stay: Item; day: string }) {
   const n = nightOf(stay, day);
   return (
-    <section aria-labelledby="tonight-title" className="flex flex-col gap-2">
+    <section aria-labelledby="tonight-title" className="flex flex-col gap-2 border-b border-line pb-5">
       <h3 id="tonight-title" className="text-lg font-bold">
         Tonight
         {n && n.of > 1 && <span className="font-semibold text-muted">, night {n.night} of {n.of}</span>}
       </h3>
-      <a href={`#item-${stay.id}`} className="-mx-2 flex items-start gap-3 rounded-xl px-2 py-2 hover:bg-sunken">
+      <a href={`#item-${stay.id}`} className="flex items-start gap-3 py-2 hover:bg-sunken">
         <KindChip kind={stay.kind} />
-        <span className="min-w-0 flex-1 pt-1">
-          <span className="block text-base leading-snug font-semibold">{stay.title}</span>
-          {(stay.place?.address || stay.place?.name) && <span className="block text-sm text-muted">{stay.place.address || stay.place.name}</span>}
+        <span className="min-w-0 flex-1 pt-1 wrap-anywhere">
+          <span className="block text-lg leading-snug font-semibold">{stay.title}</span>
+          {(stay.place?.address || stay.place?.name) && <span className="block text-base text-muted">{stay.place.address || stay.place.name}</span>}
         </span>
       </a>
       <Actions trip={trip} item={stay} part="start" />
@@ -268,26 +274,29 @@ function Day({ trip, date, today, last, legs, access, unit }: { trip: Trip; date
   const stay = last ? null : stayOn(trip, date);
   const n = stay ? nightOf(stay, date) : null;
   return (
-    <section id={`day-${date}`} aria-labelledby={`day-${date}-title`} className="flex scroll-mt-4 flex-col gap-2">
-      <div className="flex flex-col gap-1 pb-2">
-        <h3 id={`day-${date}-title`} className="text-xl font-bold">
-          {weekday(date, true)}, {monthDay(date)}
-          {date === today && <span className="ml-2 text-base font-semibold text-muted">Today</span>}
+    <section id={`day-${date}`} aria-labelledby={`day-${date}-title`} className="grid scroll-mt-4 content-start gap-3 border-t border-line-strong pt-5 sm:pt-6 lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-8 xl:grid-cols-[14rem_minmax(0,1fr)] xl:gap-12">
+      <div className="flex min-w-0 flex-col gap-2 pb-3 lg:pb-0">
+        <h3 id={`day-${date}-title`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 lg:flex-col">
+          <time dateTime={date} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 lg:flex-col">
+            <span className="text-base font-semibold text-muted">{weekday(date, true)}</span>
+            <span className="shared-guide-heading text-4xl leading-none lg:text-5xl">{monthDay(date)}</span>
+          </time>
+          {date === today && <span className="text-base font-semibold text-accent">Today</span>}
         </h3>
         {stay && (
-          <p className="flex items-start gap-1.5 text-sm text-muted">
-            <Icon name="bed" className="mt-0.5 size-4 shrink-0" />
-            <span>
+          <p className="flex items-start gap-2 text-base leading-relaxed text-muted">
+            <Icon name="bed" className="mt-1 size-5 shrink-0" />
+            <span className="min-w-0 wrap-anywhere">
               {stay.title}
               {n && n.of > 1 ? `, night ${n.night} of ${n.of}` : ""}
             </span>
           </p>
         )}
-        {last && <p className="text-sm text-muted">Travel home</p>}
+        {last && <p className="text-base text-muted">Travel home</p>}
         <ShareWeatherLine tripId={access.tripId} token={access.token} date={date} unit={unit} />
       </div>
       {rows.length ? (
-        <ol className={railList(false)}>
+        <ol className="min-w-0 divide-y divide-line border-t border-line lg:-mt-2 lg:border-t-0">
           {rows.map((r) => (
             <FragmentRow key={r.key} leg={legs.get(`${date}:${r.key}`)}>
               <Stop trip={trip} item={r.item} row={r} access={access} />
@@ -295,7 +304,7 @@ function Day({ trip, date, today, last, legs, access, unit }: { trip: Trip; date
           ))}
         </ol>
       ) : (
-        <p className="py-2 text-base text-muted">Nothing planned. A free day.</p>
+        <p className="border-t border-line py-4 text-lg text-muted lg:border-t-0">Nothing planned. A free day.</p>
       )}
     </section>
   );
@@ -304,14 +313,14 @@ function Day({ trip, date, today, last, legs, access, unit }: { trip: Trip; date
 function FragmentRow({ leg, children }: { leg?: Shown; children: ReactNode }) {
   return (
     <>
-      <LegRow shown={leg} />
+      <LegRow shown={leg} layout="guide" />
       {children}
     </>
   );
 }
 
 /**
- * One stop, read like a departure board. It unfolds (no script needed) to the
+ * One stop in the travel guide. It unfolds (no script needed) to the
  * place's picture, what you can do (directions, call, WhatsApp, the driver
  * card, the booking, website, Instagram), when and where, and saved posts.
  */
@@ -319,27 +328,32 @@ function Stop({ trip, item, row, access }: { trip: Trip; item: Item; row?: Row; 
   const ending = row?.part === "end";
   const zone = row?.when.time && row.when.tz && row.when.tz !== trip.tz ? zoneName(row.when.tz).replace(/ Time$/, "") : null;
   const place = item.place?.name || item.place?.address;
+  const status = ending ? null : statusOf(item);
+  const stopClass = "shared-guide-stop min-h-16 py-3.5 hover:bg-sunken focus-visible:-outline-offset-3 sm:px-2 sm:py-4";
   const summary = (
     <>
       {row && (
-        <span className="w-18 shrink-0 pt-1.5 text-sm leading-snug">
-          {row.when.time ? <time className="block font-bold whitespace-nowrap text-ink">{formatTime(row.when.time)}</time> : <span className="block text-muted">Anytime</span>}
-          {zone && <span className="block text-muted">{zone}</span>}
+        <span className="shared-guide-stop-time flex min-w-0 flex-wrap items-baseline gap-x-2 text-lg leading-tight sm:flex-col">
+          {row.when.time ? <time dateTime={row.when.time} className="font-semibold whitespace-nowrap text-ink">{formatTime(row.when.time)}</time> : <span className="font-semibold text-muted">Anytime</span>}
+          {zone && <span className="text-base leading-snug wrap-anywhere text-muted">{zone}</span>}
         </span>
       )}
-      <StopMedia kind={item.kind} src={ending ? null : withAccess(itemPhotoUrl(item, trip), access)} dim={ending} />
-      <span className="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
-        <span className={`text-base leading-snug font-semibold ${ending ? "text-muted" : ""}`}>{row ? rowTitle(row) : item.title}</span>
-        {place && !ending && <span className="truncate text-sm text-muted">{place}</span>}
-        {!ending && statusOf(item) && <span className="flex flex-wrap gap-1.5">{statusOf(item)}</span>}
+      <span className="shared-guide-stop-media">
+        <StopMedia kind={item.kind} src={ending ? null : withAccess(itemPhotoUrl(item, trip), access)} layout="guide" />
       </span>
+      <span className="shared-guide-stop-info flex min-w-0 flex-col items-start gap-1 wrap-anywhere">
+        <span className="text-lg leading-snug font-bold sm:text-xl">{row ? rowTitle(row) : item.title}</span>
+        {place && !ending && <span className="text-base leading-snug text-muted">{place}</span>}
+        {status && <span className="mt-1">{status}</span>}
+      </span>
+      <Icon name={ending ? "chevronRight" : "chevronDown"} className="shared-guide-stop-toggle size-5 text-ink group-open:rotate-180 print:hidden" />
     </>
   );
   // A check-out or landing is the same stop as its start: it reads in the day, and unfolds there.
   if (ending) {
     return (
       <li>
-        <a href={`#item-${item.id}`} className="flex min-h-14 items-start gap-3 rounded-xl px-2 py-2.5 hover:bg-sunken">
+        <a href={`#item-${item.id}`} data-scheduled="" className={stopClass}>
           {summary}
         </a>
       </li>
@@ -349,20 +363,19 @@ function Stop({ trip, item, row, access }: { trip: Trip; item: Item; row?: Row; 
   const posts = item.links ?? [];
   return (
     <li>
-      <details id={`item-${item.id}`} className="group relative scroll-mt-4 rounded-xl open:bg-surface open:ring-1 open:ring-line">
-        <summary className="flex min-h-14 cursor-pointer list-none items-start gap-3 rounded-xl px-2 py-2.5 hover:bg-sunken [&::-webkit-details-marker]:hidden">
+      <details id={`item-${item.id}`} className="group scroll-mt-4">
+        <summary data-scheduled={row ? "" : undefined} className={`${stopClass} cursor-pointer list-none group-open:border-b group-open:border-line [&::-webkit-details-marker]:hidden`}>
           {summary}
-          <Icon name="chevronDown" className="mt-2.5 size-4 shrink-0 text-muted group-open:rotate-180" />
         </summary>
-        <div className="flex flex-col gap-4 px-2 pt-1 pb-4">
+        <div className="flex flex-col gap-4 border-l border-line-strong py-4 pl-4 sm:ml-2 sm:pl-5">
           {showPhoto && (
-            <span className={`relative flex h-48 items-center justify-center overflow-hidden rounded-xl ${KIND_CHIP[item.kind]}`}>
+            <span className={`relative flex aspect-video max-h-72 items-center justify-center overflow-hidden ${KIND_CHIP[item.kind]}`}>
               <Icon name={KIND_ICON[item.kind]} className="size-8" />
               <img src={withAccess(itemPhotoUrl(item, trip), access)} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />
             </span>
           )}
           <Actions trip={trip} item={item} part={row?.part ?? "idea"} />
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-base">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-base leading-relaxed wrap-anywhere [&>dt]:font-semibold">
             <dt className="text-muted">When</dt>
             <dd>{whenWords(item, trip)}</dd>
             {(item.place?.name || item.place?.address) && (
@@ -387,14 +400,14 @@ function Stop({ trip, item, row, access }: { trip: Trip; item: Item; row?: Row; 
               <>
                 <dt className="text-muted">Status</dt>
                 <dd>
-                  <StatusPill status="maybe" />
+                  <StatusPill status="maybe" plain />
                 </dd>
               </>
             )}
           </dl>
           {posts.length > 0 && (
             <div className="flex flex-col gap-1">
-              <h4 className="text-sm font-semibold text-muted">Saved posts</h4>
+              <h4 className="text-base font-semibold text-muted">Saved posts</h4>
               <ul className="flex flex-col">
                 {posts.map((l) => {
                   const site = postInfo(l.url)?.platform;
@@ -405,7 +418,7 @@ function Stop({ trip, item, row, access }: { trip: Trip; item: Item; row?: Row; 
                         <Icon name={LINK_ICON[l.kind]} className="size-5 shrink-0" />
                         <span className="min-w-0 flex-1">
                           <span className="font-semibold">Watch on {name}</span>
-                          {l.title && <span className="block truncate text-sm text-muted">{l.title}</span>}
+                          {l.title && <span className="block text-base wrap-anywhere text-muted">{l.title}</span>}
                         </span>
                         <Icon name="external" className="size-4 shrink-0 text-muted" />
                       </a>
@@ -496,7 +509,7 @@ function EssentialsSection({ e }: { e: Essentials }) {
   const checked = !!e.checkedOn;
   return (
     <section id="essentials" aria-labelledby="essentials-title" className="flex scroll-mt-4 flex-col gap-3">
-      <h2 id="essentials-title" className="text-2xl font-bold">
+      <h2 id="essentials-title" className="shared-guide-heading text-4xl leading-tight">
         Essentials
       </h2>
       <p className={`flex items-start gap-2 rounded-xl px-3 py-2.5 text-sm ${checked ? "bg-ok-soft text-ok" : "border border-todo bg-todo-soft text-todo"}`}>

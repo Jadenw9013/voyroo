@@ -38,11 +38,11 @@ export function KindChip({ kind, size = "md" }: { kind: ItemKind; size?: "sm" | 
 
 type Status = "booked" | "todo" | "maybe" | "missing";
 
-const STATUS: Record<Status, { cls: string; label: string }> = {
-  booked: { cls: "bg-ok-soft text-ok", label: "Booked" },
-  todo: { cls: "bg-todo-soft text-todo", label: "To book" },
-  maybe: { cls: "bg-maybe-soft text-maybe", label: "Maybe" },
-  missing: { cls: "bg-todo-soft text-todo", label: "Missing" },
+const STATUS: Record<Status, { background: string; foreground: string; label: string }> = {
+  booked: { background: "bg-ok-soft", foreground: "text-ok", label: "Booked" },
+  todo: { background: "bg-todo-soft", foreground: "text-todo", label: "To book" },
+  maybe: { background: "bg-maybe-soft", foreground: "text-maybe", label: "Maybe" },
+  missing: { background: "bg-todo-soft", foreground: "text-todo", label: "Missing" },
 };
 
 function StatusMark({ status }: { status: Status }) {
@@ -52,10 +52,11 @@ function StatusMark({ status }: { status: Status }) {
 }
 
 /** "✓ Booked", "○ To book", "? Maybe": a filled pill with a mark and a word. */
-export function StatusPill({ status, label }: { status: Status; label?: string }) {
+export function StatusPill({ status, label, plain = false }: { status: Status; label?: string; plain?: boolean }) {
   const s = STATUS[status];
+  const style = plain ? "text-base" : `chip rounded-full px-2 py-0.5 text-sm leading-tight ${s.background}`;
   return (
-    <span className={`chip inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-sm leading-tight font-semibold ${s.cls}`}>
+    <span className={`inline-flex items-center gap-1 font-semibold ${s.foreground} ${style}`}>
       <StatusMark status={status} />
       {label ?? s.label}
     </span>

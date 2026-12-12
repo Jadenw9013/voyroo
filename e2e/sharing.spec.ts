@@ -77,9 +77,10 @@ test("share a view-only itinerary without sign-up, then revoke it", async ({ pag
     await expect(viewer.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(viewer.getByRole("button", { name: "Print itinerary", exact: true })).toBeVisible();
     await viewer.screenshot({ path: testInfo.outputPath("presentation-mobile.png") });
+    const longPlace = "Seattle–Tacoma International Airport, International Arrivals and Departures, South Terminal";
     const changed = await page.request.post("/api/t/guatemala/ops", { data: { confirmed: true, ops: [
       { op: "trip.update", set: { name: "Updated shared journey" } },
-      { op: "item.update", id: trip.items[0].id, set: { title: "Updated public booking" } },
+      { op: "item.update", id: trip.items[0].id, set: { title: "Updated public booking", place: { name: longPlace } } },
     ] } });
     expect(changed.ok()).toBe(true);
     // The existing preview updates through the real timer, without a page reload.
@@ -95,11 +96,38 @@ test("share a view-only itinerary without sign-up, then revoke it", async ({ pag
     expect((await guest.request.post("http://localhost:3200/api/t/guatemala/ops", { data: { ops: [] } })).status()).toBe(401);
     expect((await guest.cookies()).some((cookie) => cookie.name.startsWith("trip_") || cookie.name === "travel_account")).toBe(false);
     expect((await new AxeBuilder({ page: viewer }).analyze()).violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
+    const stop = viewer.locator(`#days details[id="item-${trip.items[0].id}"]`);
+    const summary = stop.locator("summary");
+    const time = summary.locator("time");
+    const title = summary.getByText(/Updated public booking/);
+    const place = summary.getByText(longPlace, { exact: true });
     for (const width of [320, 390, 1440]) {
       await viewer.setViewportSize({ width, height: 900 });
+      await expect(summary).toHaveCSS("display", "grid");
       expect(await viewer.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     }
+    expect((await time.boundingBox())!.x).toBeLessThan((await title.boundingBox())!.x);
     await viewer.screenshot({ path: testInfo.outputPath("presentation-desktop.png") });
+    await viewer.locator("#days").evaluate((section) => section.scrollIntoView());
+    await viewer.screenshot({ path: testInfo.outputPath("day-by-day-desktop.png") });
+
+    await viewer.setViewportSize({ width: 320, height: 844 });
+    await viewer.emulateMedia({ colorScheme: "dark" });
+    await expect(time).toHaveCSS("font-size", "18px");
+    await expect(title).toHaveCSS("font-size", "18px");
+    await expect(place).toHaveCSS("font-size", "16px");
+    expect(await place.evaluate((el) => el.clientHeight > parseFloat(getComputedStyle(el).lineHeight) && el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect((await time.boundingBox())!.y).toBeLessThan((await title.boundingBox())!.y);
+    expect((await time.boundingBox())!.x).toBe((await title.boundingBox())!.x);
+    await viewer.locator("#days").evaluate((section) => section.scrollIntoView());
+    await viewer.screenshot({ path: testInfo.outputPath("day-by-day-mobile-dark.png") });
+    await summary.focus();
+    await viewer.keyboard.press("Enter");
+    await expect(stop).toHaveAttribute("open", "");
+    await expect(stop.getByText("Where", { exact: true })).toBeVisible();
+    const darkContrast = await new AxeBuilder({ page: viewer }).include("#days").withRules(["color-contrast"]).analyze();
+    expect(darkContrast.violations.map((v) => v.id)).toEqual([]);
+
     await sheet.getByRole("button", { name: "Turn off viewing link", exact: true }).click();
     await expect(sheet.getByRole("button", { name: "Create viewing link", exact: true })).toBeEnabled();
     await expect(viewer.getByRole("heading", { name: "This viewing link is unavailable." })).toBeVisible({ timeout: 20_000 });
