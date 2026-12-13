@@ -186,6 +186,8 @@ export interface Expense {
   receiptId?: string;
   /** Paying someone back ("Ana paid Ben Q350"), not spending: left out of totals. */
   settlement?: true;
+  /** Whether the payment settled one original currency or the converted group balance. */
+  settlementBasis?: "original" | "combined";
   addedBy?: string;
   /** Epoch ms. */
   addedAt: number;

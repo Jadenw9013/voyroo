@@ -1,7 +1,8 @@
 import { dayRows, missing, phase, stayOn } from "@/domain/derive";
-import { balancesByCurrency, byDate, everyone, settleUp, splitNames } from "@/domain/expenses";
+import { balancesByCurrency, byDate, combinedBalances, everyone, homeCurrency, settleUp, splitNames } from "@/domain/expenses";
 import { liveSchedule } from "@/domain/liveSchedule";
 import { formatMinor, formatMoney } from "@/domain/money";
+import { repaymentMode } from "@/domain/repayment-mode";
 import { hasReactions, liveComments, myReaction, tally } from "@/domain/discuss";
 import { formatDay, formatTime, localParts, zoneName } from "@/domain/time";
 import type { Item, Trip } from "@/domain/types";
@@ -35,7 +36,7 @@ Changing the trip
 Money
 - When someone says they paid for something for the group, or asks to log or split a cost, call add_expenses. The payer is the person talking unless they say who; it's split equally among the whole group unless they say who shares it. Only people in the group.
 - A price on a reservation is a plan, not an expense: log it only when someone says it's been paid.
-- Who owes whom is worked out in the trip data (expenses.settleUp, per currency). Quote it; don't redo the sums yourself.
+- Answer who owes whom from expenses.balances and expenses.settleUp, in the repayment currency shown. If expenses.repaymentNote is present, explain that next step. Never infer outstanding debts from recent entries or spending totals. Direct people to Expenses to record a repayment that has already happened.
 
 Deciding together
 - Items can carry the group's votes: votes.in, votes.maybe, votes.notForMe, and votes.hearts, each a list of first names. "What does everyone want to do?" means read those: lead with what most people are in for and who, then what's split, and ideas nobody has voted on yet if it helps.
@@ -89,15 +90,28 @@ function compactItem(i: Item, full: boolean, people: string[]) {
 /** The group's money as the assistant sees it: balances and who pays whom, already worked out. */
 function compactExpenses(trip: Trip, me: string) {
   const list = trip.expenses ?? [];
-  const per = balancesByCurrency(list, everyone(trip, me));
-  return {
+  const names = everyone(trip, me);
+  const per = balancesByCurrency(list, names);
+  const home = homeCurrency(trip);
+  const mode = repaymentMode(list, home);
+  const summary = {
     count: list.filter((e) => !e.settlement).length,
-    spent: per.map((b) => formatMinor(b.spent, b.currency)),
-    balances: Object.fromEntries(per.map((b) => [b.currency, Object.fromEntries(b.people.map((p) => [p.name, `${p.net > 0 ? "+" : p.net < 0 ? "-" : ""}${formatMinor(Math.abs(p.net), b.currency)}`]))])),
-    settleUp: per.flatMap((b) => settleUp(b.people, b.currency).map((t) => `${t.from} pays ${t.to} ${formatMinor(t.amount, t.currency)}`)),
+    spent: per.filter((b) => b.count).map((b) => formatMinor(b.spent, b.currency)),
     recent: byDate(list)
       .slice(0, 15)
       .map((e) => ({ title: e.title, amount: formatMoney(e.amount, e.currency), paidBy: e.paidBy, among: splitNames(e.split), date: e.date, ...(e.settlement ? { payingBack: true } : {}), ...(e.itemId ? { itemId: e.itemId } : {}) })),
+  };
+  if (mode === "review") return { ...summary, repaymentNote: "Ask the group to choose in Expenses how they counted earlier repayments before quoting a balance." };
+  let balances = per;
+  if (mode === "combined" || (mode === "open" && per.length > 1)) {
+    const combined = combinedBalances(list, home, null, names);
+    if (combined.left.length) return { ...summary, repaymentNote: `Review the missing saved exchange rates in Expenses before quoting a combined balance in ${home}.${mode === "open" ? " The group can also choose to settle each currency separately." : ""}` };
+    balances = [combined];
+  }
+  return {
+    ...summary,
+    balances: Object.fromEntries(balances.map((b) => [b.currency, Object.fromEntries(b.people.map((p) => [p.name, `${p.net > 0 ? "+" : p.net < 0 ? "-" : ""}${formatMinor(Math.abs(p.net), b.currency)}`]))])),
+    settleUp: balances.flatMap((b) => settleUp(b.people, b.currency).map((t) => `${t.from} pays ${t.to} ${formatMinor(t.amount, t.currency)}`)),
   };
 }
 

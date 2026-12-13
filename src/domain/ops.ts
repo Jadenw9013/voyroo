@@ -1,4 +1,6 @@
-import { formatMoney } from "./money";
+import { balancesByCurrency, combinedBalances, homeCurrency } from "./expenses";
+import { formatMoney, toMinor } from "./money";
+import { repaymentMode } from "./repayment-mode";
 import type { Op } from "./schema";
 import { formatDay } from "./time";
 import type { CheckItem, Comment, Expense, Item, Link, PackEntry, Reaction, Todo, Trip } from "./types";
@@ -111,6 +113,36 @@ function withExpenses(trip: Trip, list: Expense[]): Trip {
   const next: Trip = { ...trip, expenses: list };
   if (!list.length) delete next.expenses;
   return next;
+}
+
+/** Recheck the balances against this version of the trip before recording a suggested payment. */
+function checkedPayment(trip: Trip, expense: Expense, basis: NonNullable<Expense["settlementBasis"]>, expected?: { fromNet: number; toNet: number }): Expense {
+  const recipient = expense.split.how === "exact" && expense.split.among.length === 1 ? expense.split.among[0].name : null;
+  if (!expense.settlement || !recipient || recipient === expense.paidBy) {
+    throw new OpError("invalid", "A repayment needs one payer and one other person receiving it.");
+  }
+  const list = trip.expenses ?? [];
+  const home = homeCurrency(trip);
+  const mode = repaymentMode(list, home);
+  if ((mode === "original" || mode === "combined") && mode !== basis) throw new OpError("invalid", "The group is already settling up in another currency view. Check the latest balances.");
+  let people;
+  if (basis === "combined") {
+    if (expense.currency !== home) throw new OpError("invalid", "Record the converted payment in the trip’s home currency.");
+    const combined = combinedBalances(list, home, null);
+    if (combined.left.length) throw new OpError("invalid", "The group needs a saved exchange rate for every expense to settle in the home currency.");
+    people = combined.people;
+  } else {
+    const [balances] = balancesByCurrency(list.filter((e) => e.currency === expense.currency));
+    people = balances?.people ?? [];
+  }
+  const fromNet = people.find((p) => p.name === expense.paidBy)?.net ?? 0;
+  const toNet = people.find((p) => p.name === recipient)?.net ?? 0;
+  if (expected && (fromNet !== expected.fromNet || toNet !== expected.toNet)) {
+    throw new OpError("invalid", "The balances changed. Check the recorded payments and the remaining balance before recording this payment again.");
+  }
+  const amount = toMinor(expense.amount, expense.currency);
+  if (amount <= 0 || amount > Math.min(-fromNet, toNet)) throw new OpError("invalid", "Enter a payment within the remaining balance.");
+  return { ...expense, settlementBasis: basis };
 }
 
 function findPack(trip: Trip, id: string): { entry: PackEntry; index: number; list: PackEntry[] } {
@@ -299,11 +331,18 @@ export function applyOp(trip: Trip, op: Op): { trip: Trip; inverse: Op[] } {
     }
     case "expense.add": {
       const list = trip.expenses ?? [];
-      if (list.some((e) => e.id === op.expense.id)) throw new OpError("duplicate", "That expense is already logged.");
-      return { trip: withExpenses(trip, insertAt(list, op.expense as Expense, op.index)), inverse: [{ op: "expense.remove", id: op.expense.id }] };
+      const { expense, expectedPayment } = op;
+      if (list.some((e) => e.id === expense.id)) throw new OpError("duplicate", "That expense is already logged.");
+      // Undo can restore a removed repayment after someone else recorded a replacement.
+      const basis = expectedPayment ? expectedPayment.basis ?? "original" : expense.settlementBasis;
+      const saved = basis ? checkedPayment(trip, expense, basis, expectedPayment) : expense;
+      return { trip: withExpenses(trip, insertAt(list, saved, op.index)), inverse: [{ op: "expense.remove", id: expense.id }] };
     }
     case "expense.update": {
       const { expense, index, list } = findExpense(trip, op.id);
+      if (expense.settlementBasis && ("amount" in op.set || "currency" in op.set || "paidBy" in op.set || "split" in op.set)) {
+        throw new OpError("invalid", "To correct a repayment, remove it and record the corrected payment.");
+      }
       const next: Obj = { ...expense };
       for (const [k, v] of Object.entries(op.set)) {
         if (v === null) delete next[k];

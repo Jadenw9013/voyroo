@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { everyone, fxFor, homeCurrency, rateFor, shares } from "@/domain/expenses";
+import { everyone, fxFor, homeCurrency, rateFor, shares, splitNames } from "@/domain/expenses";
 import { newId } from "@/domain/ids";
-import { formatMoney, fromMinor, roundMoney, toMinor } from "@/domain/money";
+import { formatMoney, fromMinor, parseExpenseAmount, roundMoney, toMinor } from "@/domain/money";
 import type { Op } from "@/domain/ops";
 import { ExpenseSchema, type ExpensePatchT } from "@/domain/schema";
 import { formatDay, todayIn } from "@/domain/time";
@@ -44,13 +44,17 @@ const HOW: [How, string][] = [
 ];
 
 const COMMON = ["USD", "EUR", "GBP", "CAD", "MXN", "AUD", "JPY"];
+const CURRENCY_CODES = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("currency") : [];
 
 /** When it was logged; only ever called from Save. */
 const now = () => Date.now();
 
 const amountText = (n: number | undefined) => (n === undefined ? "" : String(n));
-/** "1,200.50" → 1200.5; NaN when it isn't a number. */
-const parseAmount = (s: string) => (s.trim() ? Number(s.replace(/[,\s]/g, "")) : NaN);
+
+function parseWeight(text: string) {
+  if (!text.trim()) return 0;
+  return /^(?:\d+|\d*[.,]\d+)$/.test(text.trim()) ? Number(text.trim().replace(",", ".")) : NaN;
+}
 
 /** Logs a new expense (from `start`) or edits `expense`. */
 export function ExpenseForm({ expense, start = {}, onDone, primaryId, autoFocus = true }: { expense?: Expense; start?: ExpenseStart; onDone: () => void; primaryId?: string; autoFocus?: boolean }) {
@@ -63,7 +67,7 @@ export function ExpenseForm({ expense, start = {}, onDone, primaryId, autoFocus 
     amount: expense?.amount ?? start.amount ?? NaN,
     currency: expense?.currency ?? start.currency ?? trip.currency,
     paidBy: expense?.paidBy ?? start.paidBy ?? me,
-    among: expense ? splitPeople(expense.split) : (start.among ?? group),
+    among: expense ? splitNames(expense.split) : (start.among ?? group),
     date: expense?.date ?? start.date ?? todayIn(trip.tz),
     itemId: expense?.itemId ?? start.itemId ?? "",
     note: expense?.note ?? "",
@@ -73,8 +77,10 @@ export function ExpenseForm({ expense, start = {}, onDone, primaryId, autoFocus 
   // Only what the person changed: the rest follows `start`, which changes as they type in the + box.
   const [edit, setEdit] = useState<Partial<Record<"title" | "amount" | "currency" | "paidBy" | "date" | "itemId" | "note", string>> & { how?: How }>({});
   const [among, setAmong] = useState<string[] | null>(null);
-  const [weights, setWeights] = useState<Record<string, string>>(() => (base.split?.how === "shares" ? Object.fromEntries(base.split.among.map((p) => [p.name, String(p.shares)])) : {}));
-  const [exact, setExact] = useState<Record<string, string>>(() => (base.split?.how === "exact" ? Object.fromEntries(base.split.among.map((p) => [p.name, String(p.amount)])) : {}));
+  const [weightChanges, setWeights] = useState<Record<string, string> | null>(null);
+  const [exactChanges, setExact] = useState<Record<string, string> | null>(null);
+  const weights = weightChanges ?? (base.split?.how === "shares" ? Object.fromEntries(base.split.among.map((p) => [p.name, String(p.shares)])) : {});
+  const exact = exactChanges ?? (base.split?.how === "exact" ? Object.fromEntries(base.split.among.map((p) => [p.name, String(p.amount)])) : {});
   const [receiptId, setReceiptId] = useState(expense?.receiptId ?? start.receiptId);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -82,29 +88,39 @@ export function ExpenseForm({ expense, start = {}, onDone, primaryId, autoFocus 
 
   const title = edit.title ?? base.title;
   const amountStr = edit.amount ?? amountText(Number.isNaN(base.amount) ? undefined : base.amount);
-  const amount = parseAmount(amountStr);
   const currency = edit.currency ?? base.currency;
+  const amount = edit.amount === undefined && expense?.currency === currency ? expense.amount : parseExpenseAmount(amountStr, currency);
   const paidBy = edit.paidBy ?? base.paidBy;
   const date = edit.date ?? base.date;
   const itemId = edit.itemId ?? base.itemId;
   const note = edit.note ?? base.note;
   const how = edit.how ?? base.how;
   const chosen = among ?? base.among;
-  const people = [...new Set([...group, ...base.among, paidBy])];
+  // Tied rounding cents go to the first listed traveler. Keep the saved order on edits.
+  const people = [...new Set([...base.among, ...group, paidBy])];
   const valid = amount > 0 && amount <= 10_000_000;
-
-  const split: Split =
+  const weightText = (name: string) => Object.hasOwn(weights, name) ? weights[name] : (chosen.includes(name) ? "1" : "0");
+  const exactText = (name: string) => Object.hasOwn(exact, name) ? exact[name] : "";
+  const entries = people.map((name) => ({
+    name,
+    value: how === "shares" ? parseWeight(weightText(name)) : (exactText(name).trim() ? parseExpenseAmount(exactText(name), currency) : 0),
+  }));
+  const savedSplit = edit.how === undefined && edit.currency === undefined && among === null && weightChanges === null && exactChanges === null ? base.split : undefined;
+  const invalidEntry = how === "equal" || savedSplit ? undefined : entries.find(({ value }) => !Number.isFinite(value) || value > (how === "shares" ? 1000 : 10_000_000));
+  const split: Split = savedSplit ?? (
     how === "equal"
       ? { how, among: people.filter((p) => chosen.includes(p)) }
       : how === "shares"
-        ? { how, among: people.map((name) => ({ name, shares: Number(weights[name] ?? (chosen.includes(name) ? "1" : "0")) })).filter((p) => p.shares > 0) }
-        : { how, among: people.map((name) => ({ name, amount: roundMoney(parseAmount(exact[name] ?? "") || 0, currency) })).filter((p) => p.amount > 0) };
-  const preview = valid && split.among.length ? shares({ amount: roundMoney(amount, currency), currency, split }) : [];
-  const assigned = how === "exact" ? split.among.reduce((s, p) => s + toMinor((p as { amount: number }).amount, currency), 0) : 0;
+        ? { how, among: entries.filter((p) => p.value > 0).map(({ name, value }) => ({ name, shares: value })) }
+        : { how, among: entries.filter((p) => p.value > 0).map(({ name, value }) => ({ name, amount: value })) });
+  const preview = valid && !invalidEntry && split.among.length ? shares({ amount, currency, split }) : [];
+  const assigned = split.how === "exact" ? split.among.reduce((s, p) => s + toMinor(p.amount, currency), 0) : 0;
   const leftover = valid ? toMinor(amount, currency) - assigned : 0;
 
   const currencies = [...new Set([trip.currency, home, currency, ...(trip.expenses ?? []).map((e) => e.currency), ...COMMON])];
-  const rate = currency === home ? null : rateFor({ currency, fx: expense?.currency === currency ? expense.fx : undefined }, home, saved?.rates);
+  const otherCurrencies = (CURRENCY_CODES.length ? CURRENCY_CODES : Object.keys(saved?.rates.rates ?? {}).sort()).filter((code) => !currencies.includes(code));
+  const existingFx = expense?.currency === currency ? expense.fx : undefined;
+  const rate = currency === home ? null : rateFor({ currency, fx: existingFx }, home, saved?.rates);
   const items = [...trip.items].sort((a, b) => (a.start?.date ?? "9999").localeCompare(b.start?.date ?? "9999") || a.title.localeCompare(b.title));
 
   /** Splitting set amounts: fill everyone in equally, to adjust from. */
@@ -120,14 +136,15 @@ export function ExpenseForm({ expense, start = {}, onDone, primaryId, autoFocus 
     if (readingReceipt || busy) return;
     setError(null);
     if (!title.trim()) return setError("Say what it was for, like “Dinner”.");
-    if (!valid) return setError("Enter the amount, like 420.");
+    if (!valid) return setError(`Enter a positive amount in ${currency}. Use a decimal point and leave out thousands separators if needed.`);
+    if (invalidEntry) return setError(how === "shares" ? `Enter a share between 0 and 1,000 for ${invalidEntry.name}.` : `Check the amount in ${currency} for ${invalidEntry.name}.`);
     if (!split.among.length) return setError(how === "equal" ? "Pick at least one person to split it with." : "Give at least one person a share.");
     if (how === "exact" && leftover !== 0) return setError(leftover > 0 ? `${formatMoney(fromMinor(leftover, currency), currency)} still to assign.` : `That's ${formatMoney(fromMinor(-leftover, currency), currency)} more than was paid.`);
-    const fx = expense && expense.currency === currency ? expense.fx : fxFor(currency, home, saved?.rates);
+    const fx = existingFx ?? fxFor(currency, home, saved?.rates);
     const next: Expense = {
       id: expense?.id ?? newId("e"),
       title: title.trim().slice(0, 200),
-      amount: roundMoney(amount, currency),
+      amount,
       currency,
       paidBy,
       split,
@@ -136,7 +153,6 @@ export function ExpenseForm({ expense, start = {}, onDone, primaryId, autoFocus 
       ...(note.trim() ? { note: note.trim().slice(0, 300) } : {}),
       ...(fx ? { fx } : {}),
       ...(receiptId ? { receiptId } : {}),
-      ...(expense?.settlement ? { settlement: true as const } : {}),
       addedBy: expense?.addedBy ?? me,
       addedAt: expense?.addedAt ?? now(),
     };
@@ -167,10 +183,10 @@ export function ExpenseForm({ expense, start = {}, onDone, primaryId, autoFocus 
       }}
       className="flex flex-col gap-4"
     >
-      {!expense?.settlement && <ReceiptUpload onBusy={setReadingReceipt} onRead={(draft) => {
+      <ReceiptUpload onBusy={setReadingReceipt} onRead={(draft) => {
         setReceiptId(draft.receiptId);
         setEdit((prev) => ({ ...prev, ...(draft.title ? { title: draft.title } : {}), ...(draft.amount !== undefined ? { amount: String(draft.amount) } : {}), ...(draft.currency ? { currency: draft.currency } : {}), ...(draft.date ? { date: draft.date } : {}) }));
-      }} />}
+      }} />
       {receiptId && <div className="flex flex-col gap-2">
         <a href={`/api/t/${tripId}/receipts/${receiptId}`} target="_blank" rel="noreferrer" className="text-accent underline">Open attached receipt photo</a>
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -182,7 +198,7 @@ export function ExpenseForm({ expense, start = {}, onDone, primaryId, autoFocus 
         <input value={title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} maxLength={200} placeholder="Dinner, taxi, park fees" data-autofocus={autoFocus && !title ? true : undefined} className={field} />
       </label>
 
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+      <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
         <label className={label}>
           Amount
           <input
@@ -196,20 +212,25 @@ export function ExpenseForm({ expense, start = {}, onDone, primaryId, autoFocus 
         </label>
         <label className={label}>
           Currency
-          <select value={currency} onChange={(e) => setEdit({ ...edit, currency: e.target.value })} className={`${field} w-auto`}>
-            {currencies.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
+          <select value={currency} onChange={(e) => setEdit({ ...edit, currency: e.target.value })} className={field}>
+            <optgroup label="Trip and common currencies">
+              {currencies.map((c) => <option key={c} value={c}>{c}</option>)}
+            </optgroup>
+            {otherCurrencies.length > 0 && <optgroup label="Other currencies">
+              {otherCurrencies.map((c) => <option key={c} value={c}>{c}</option>)}
+            </optgroup>}
           </select>
         </label>
       </div>
       {valid && currency !== home && (
         <p className="-mt-2 text-sm text-muted">
-          {rate
-            ? `About ${formatMoney(roundMoney(amount * rate.rate, home), home)}${rate.locked ? " at the rate when it was logged" : ` at the rate on ${saved?.rates.date ? formatDay(saved.rates.date) : "the last day seen"}`}. The rate is saved with it, so the total won't change later.`
-            : `It'll show in ${home} once the phone has exchange rates (it needs a connection once).`}
+          {rate ? <>
+            About {formatMoney(roundMoney(amount * rate.rate, home), home)}{" "}
+            {rate.locked ? "at the saved rate." : <>
+              at the rate on {saved?.rates.date ? formatDay(saved.rates.date) : "the last day seen"}.{" "}
+              {existingFx ? `The original rate in ${existingFx.to} stays with this expense.` : "Saving locks in this rate."}
+            </>}
+          </> : `It'll show in ${home} once the phone has exchange rates (it needs a connection once).`}
         </p>
       )}
 
@@ -262,13 +283,13 @@ export function ExpenseForm({ expense, start = {}, onDone, primaryId, autoFocus 
                     {how === "shares" ? (
                       <input
                         aria-label={`Shares for ${p}`}
-                        value={weights[p] ?? (chosen.includes(p) ? "1" : "0")}
-                        onChange={(e) => setWeights({ ...weights, [p]: e.target.value.replace(/[^\d.]/g, "") })}
+                        value={weightText(p)}
+                        onChange={(e) => setWeights({ ...weights, [p]: e.target.value })}
                         inputMode="decimal"
                         className={`${field} tnum w-20 text-right`}
                       />
                     ) : (
-                      <input aria-label={`Amount for ${p}`} value={exact[p] ?? ""} onChange={(e) => setExact({ ...exact, [p]: e.target.value })} inputMode="decimal" placeholder="0" className={`${field} tnum w-28 text-right`} />
+                      <input aria-label={`Amount for ${p}`} value={exactText(p)} onChange={(e) => setExact({ ...exact, [p]: e.target.value })} inputMode="decimal" placeholder="0" className={`${field} tnum w-28 text-right`} />
                     )}
                   </>
                 )}
@@ -277,7 +298,7 @@ export function ExpenseForm({ expense, start = {}, onDone, primaryId, autoFocus 
             );
           })}
         </ul>
-        {how === "exact" && valid && leftover !== 0 && (
+        {how === "exact" && valid && !invalidEntry && leftover !== 0 && (
           <p className="text-sm font-semibold text-todo">
             {leftover > 0 ? `${formatMoney(fromMinor(leftover, currency), currency)} still to assign` : `${formatMoney(fromMinor(-leftover, currency), currency)} more than was paid`}
           </p>
@@ -316,27 +337,67 @@ export function ExpenseForm({ expense, start = {}, onDone, primaryId, autoFocus 
           <Icon name={expense ? "check" : "receipt"} />
           {expense ? "Save changes" : "Log expense"}
         </button>
-        {expense && (
-          <button
-            type="button"
-            onClick={async () => {
-              const r = await apply([{ op: "expense.remove", id: expense.id }]);
-              if (r.ok) onDone();
-              else setError(r.error);
-            }}
-            className={btn.danger}
-          >
-            <Icon name="trash" />
-            {expense.settlement ? "Remove payment" : "Remove expense"}
-          </button>
-        )}
+        {expense && <RemoveExpense expense={expense} onDone={onDone} />}
       </div>
     </form>
   );
 }
 
-function splitPeople(s: Split): string[] {
-  return s.how === "equal" ? s.among : s.among.map((p) => p.name);
+function RemoveExpense({ expense, onDone }: { expense: Expense; onDone: () => void }) {
+  const { apply } = useTrip();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function remove() {
+    setBusy(true);
+    const result = await apply([{ op: "expense.remove", id: expense.id }]);
+    if (result.ok) onDone();
+    else {
+      setError(result.error);
+      setBusy(false);
+    }
+  }
+  return <>
+    <button type="button" disabled={busy} className={btn.danger} onClick={remove}>
+      <Icon name="trash" />
+      {expense.settlement ? "Remove payment" : "Remove expense"}
+    </button>
+    {error && <p role="alert" className="text-base font-semibold text-danger">{error}</p>}
+  </>;
+}
+
+function PaymentDetails({ expense, onDone }: { expense: Expense; onDone: () => void }) {
+  const { me, tripId, trip, apply } = useTrip();
+  const saved = useRates(tripId);
+  const fx = expense.fx ? undefined : fxFor(expense.currency, homeCurrency(trip), saved?.rates);
+  const [savingRate, setSavingRate] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const payee = splitNames(expense.split).map((p) => p === me ? "you" : p).join(" and ");
+  async function saveRate() {
+    if (!fx) return;
+    setSavingRate(true);
+    const result = await apply([{ op: "expense.update", id: expense.id, set: { fx } }]);
+    if (result.ok) onDone();
+    else {
+      setError(result.error);
+      setSavingRate(false);
+    }
+  }
+  return (
+    <div className="flex flex-col items-start gap-4">
+      <div>
+        <p className="tnum text-3xl font-bold">{formatMoney(expense.amount, expense.currency)}</p>
+        <p className="mt-1 text-lg">{expense.paidBy === me ? "You" : expense.paidBy} paid {payee} back.</p>
+        <p className="mt-1 text-sm text-muted">{formatDay(expense.date)}, {expense.date.slice(0, 4)} · {expense.currency}</p>
+      </div>
+      {fx && <div className="flex flex-col items-start gap-2">
+        <p className="text-base text-muted">About {formatMoney(expense.amount * fx.rate, fx.to)} at the rate on {formatDay(fx.on)}.</p>
+        <button type="button" disabled={savingRate} className={btn.secondary} onClick={saveRate}>Save exchange rate</button>
+        {error && <p role="alert" className="text-base font-semibold text-danger">{error}</p>}
+      </div>}
+      <p className="text-base text-muted">To correct this payment, remove it and record it again.</p>
+      <RemoveExpense expense={expense} onDone={onDone} />
+    </div>
+  );
 }
 
 /** The form in a sheet: from the Expenses screen and an item's page. */
@@ -344,7 +405,9 @@ export function ExpenseSheet({ expense, start, onClose }: { expense?: Expense; s
   return (
     <Sheet open onClose={onClose} title={expense ? (expense.settlement ? "Payment" : "Edit expense") : "Log expense"}>
       <div className="pt-1">
-        <ExpenseForm expense={expense} start={start} onDone={onClose} />
+        {expense?.settlement
+          ? <PaymentDetails expense={expense} onDone={onClose} />
+          : <ExpenseForm expense={expense} start={start} onDone={onClose} />}
       </div>
     </Sheet>
   );

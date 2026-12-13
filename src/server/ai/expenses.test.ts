@@ -1,12 +1,48 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Rates } from "@/domain/expenses";
-import type { Trip } from "@/domain/types";
+import { settlement, type Rates } from "@/domain/expenses";
+import type { Expense, Trip } from "@/domain/types";
 import { seedTrip, SEED_TRIP_ID } from "../seed";
 import { MemoryBackend, TripStore } from "../store";
 import { importScreenshot } from "./importShot";
+import { buildInstructions } from "./prompt";
 import { buildTools, type ChangeResult } from "./tools";
 
 const rates: Rates = { base: "USD", date: "2026-11-01", rates: { GTQ: 8, EUR: 0.9 } };
+
+describe("the assistant's repayment advice", () => {
+  const bill: Expense = { id: "e_bill", title: "Dinner", currency: "GTQ", amount: 80, paidBy: "Ana", split: { how: "equal", among: ["Ana", "Ben"] }, fx: { to: "USD", rate: 0.125, on: "2026-11-27" }, date: "2026-11-27", addedAt: 1 };
+  const repayment = (amount: number, currency: string) => settlement({ from: "Ben", to: "Ana", amount, currency }, { id: "e_paid", date: bill.date, by: "Ben", at: 2 });
+  function advice(expenses: Expense[], homeCurrency = "USD") {
+    const trip = { ...seedTrip(), people: ["Ana", "Ben"], expenses, homeCurrency };
+    const prompt = buildInstructions(trip, { me: "Ben", nowMs: Date.UTC(2026, 10, 27), day: null, itemId: null });
+    return JSON.parse(prompt.split("--- Trip data ---\n")[1]).expenses;
+  }
+
+  it("quotes only the outstanding combined balance, even after the home currency changes", () => {
+    const payment = { ...repayment(100, "USD"), settlementBasis: "combined" as const };
+    expect(advice([bill, payment], "EUR")).toMatchObject({
+      balances: { USD: { Ana: "+$4", Ben: "-$4" } }, settleUp: ["Ben pays Ana $4"], spent: ["Q80"],
+    });
+    expect(advice([bill, payment], "EUR").balances).not.toHaveProperty("GTQ");
+    expect(advice([bill, { ...repayment(500, "USD"), settlementBasis: "combined" }]).settleUp).toEqual([]);
+  });
+
+  it("quotes the original currency if the group settled that way", () => {
+    expect(advice([bill, { ...repayment(1000, "GTQ"), settlementBasis: "original" }]).settleUp).toEqual(["Ben pays Ana Q30"]);
+  });
+
+  it("withholds balance and repayment claims until the group resolves old payments or missing rates", () => {
+    const legacy = advice([bill, repayment(100, "USD")]);
+    expect(legacy.repaymentNote).toMatch(/earlier repayments/);
+    const missing = advice([{ ...bill, fx: undefined }, { ...repayment(100, "USD"), settlementBasis: "combined" }]);
+    expect(missing.repaymentNote).toMatch(/missing saved exchange rates/);
+    for (const summary of [legacy, missing]) {
+      expect(summary).not.toHaveProperty("balances");
+      expect(summary).not.toHaveProperty("settleUp");
+      expect(summary.spent).toEqual(["Q80"]);
+    }
+  });
+});
 
 /** The assistant's tools on a fresh copy of the seed trip, with a group of four. */
 async function setup() {

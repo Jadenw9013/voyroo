@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { settlement } from "@/domain/expenses";
 
 /** A cookie jar standing in for next/headers between "requests" in one test. */
 const jar = new Map<string, string>();
@@ -222,6 +223,78 @@ describe("editing", () => {
     const again = await opsRoute.POST(post(body), ctx());
     expect(again.status).toBe(200);
     expect((await again.json()).replayed).toBe(true);
+  });
+
+  it("records a partial repayment only once when two devices act on the same balances", async () => {
+    const bill = { id: "e_bill", title: "Dinner", currency: "USD", amount: 80, paidBy: "Ana", split: { how: "equal", among: ["Ana", "Sam"] }, date: "2026-11-27", addedAt: 1 };
+    expect((await opsRoute.POST(post({ ops: [{ op: "expense.add", expense: bill }] }), ctx())).status).toBe(200);
+    const payment = (id: string, amount: number, remaining: number) => ({
+      key: `k_device_${id}`, ops: [{
+        op: "expense.add",
+        expense: { ...bill, id, title: "Sam paid Ana back", amount, paidBy: "Sam", split: { how: "exact", among: [{ name: "Ana", amount }] }, settlement: true },
+        expectedPayment: { fromNet: -remaining, toNet: remaining },
+      }],
+    });
+    const attempts = [payment("e_one", 10, 4000), payment("e_two", 10, 4000)];
+    const result = await Promise.all(attempts.map((body) => opsRoute.POST(post(body), ctx())));
+    expect(result.map((r) => r.status).sort()).toEqual([200, 422]);
+    const success = result.findIndex((r) => r.ok);
+    expect((await result[1 - success].json()).error).toMatch(/balances changed/i);
+    const retry = await opsRoute.POST(post(attempts[success]), ctx());
+    expect((await retry.json()).replayed).toBe(true);
+    expect((await opsRoute.POST(post(payment("e_high", 31, 3000)), ctx())).status).toBe(422);
+    const last = await opsRoute.POST(post(payment("e_final", 30, 3000)), ctx());
+    expect(last.status).toBe(200);
+    const { trip, entry } = await last.json();
+    expect(trip.expenses.map((e: { amount: number }) => e.amount)).toEqual([80, 10, 30]);
+    expect(trip.expenses[1].settlementBasis).toBe("original");
+    const undo = await undoRoute.POST(post({ entryId: entry.id }), ctx());
+    const removed = await undo.json();
+    expect(removed.trip.expenses).toHaveLength(2);
+    expect((await opsRoute.POST(post(payment("e_replacement", 30, 3000)), ctx())).status).toBe(200);
+    // Restoring the removed payment now would record the same settled balance twice.
+    const restore = await undoRoute.POST(post({ entryId: removed.entry.id }), ctx());
+    expect(restore.status).toBe(422);
+    expect((await restore.json()).error).toMatch(/remaining balance/);
+  });
+
+  it("settles a foreign bill in home currency only with a locked rate and prevents settling it again in the other view", async () => {
+    const send = (op: unknown) => opsRoute.POST(post({ ops: [op] }), ctx());
+    const bill = { id: "e_dinner", title: "Dinner", currency: "GTQ", amount: 160, paidBy: "Ana", split: { how: "equal", among: ["Ana", "Sam"] }, date: "2026-11-27", addedAt: 1 };
+    expect((await send({ op: "expense.add", expense: bill })).status).toBe(200);
+    const payment = (currency: string, amount: number, balance: number, basis?: "combined") => ({
+      op: "expense.add",
+      expense: settlement({ from: "Sam", to: "Ana", amount, currency }, { id: `e_paid_${currency.toLowerCase()}`, date: bill.date, by: "Sam", at: 2 }),
+      expectedPayment: { fromNet: -balance, toNet: balance, basis },
+    });
+    const usd = payment("USD", 1000, 1000, "combined");
+    const gtq = payment("GTQ", 8000, 8000);
+    expect((await (await send(usd)).json()).error).toMatch(/saved exchange rate/);
+    expect((await send({ op: "expense.update", id: bill.id, set: { fx: { to: "USD", rate: 0.125, on: bill.date } } })).status).toBe(200);
+    expect((await (await send(payment("GTQ", 8000, 8000, "combined"))).json()).error).toMatch(/home currency/);
+    const paid = await send(usd);
+    expect(paid.status).toBe(200);
+    const { trip, entry } = await paid.json();
+    expect(trip.expenses[1]).toMatchObject({ currency: "USD", amount: 10, settlementBasis: "combined" });
+    expect((await (await send(gtq)).json()).error).toMatch(/already settling up/);
+    expect((await undoRoute.POST(post({ entryId: entry.id }), ctx())).status).toBe(200);
+    const local = await send(gtq);
+    expect(local.status).toBe(200);
+    expect((await local.json()).trip.expenses[1]).toMatchObject({ currency: "GTQ", amount: 80, settlementBasis: "original" });
+    expect((await (await send(usd)).json()).error).toMatch(/already settling up/);
+  });
+
+  it("requires a payment with exactly one other recipient for a balance-checked repayment", async () => {
+    const expense = { id: "e_invalid", title: "Repayment", currency: "USD", amount: 10, paidBy: "Sam", split: { how: "exact", among: [{ name: "Ana", amount: 10 }] }, date: "2026-11-27", addedAt: 1 };
+    for (const candidate of [
+      expense,
+      { ...expense, settlement: true, split: { how: "exact", among: [{ name: "Sam", amount: 10 }] } },
+      { ...expense, settlement: true, split: { how: "equal", among: ["Ana", "Ben"] } },
+    ]) {
+      const res = await opsRoute.POST(post({ ops: [{ op: "expense.add", expense: candidate, expectedPayment: { fromNet: -1000, toNet: 1000 } }] }), ctx());
+      expect(res.status).toBe(422);
+      expect((await res.json()).error).toMatch(/one payer and one other person/);
+    }
   });
 
   it("undoes a change after someone else's", async () => {

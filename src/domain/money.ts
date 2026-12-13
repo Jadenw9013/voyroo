@@ -53,3 +53,24 @@ export function formatMoney(amount: number, currency: string): string {
 
 /** Whole minor units, formatted. */
 export const formatMinor = (minor: number, currency: string) => formatMoney(fromMinor(minor, currency), currency);
+
+/** Accept both decimal keyboards and customary grouping. The composer rounds extra precision in its preview. */
+export function parseExpenseAmount(text: string, currency: string, allowRounding = false): number {
+  const digits = minorDigits(currency);
+  let value = text.trim().replace(/[\u00a0\u202f]/g, " ");
+  if (/^\d{1,3}(?: \d{3})+(?:[.,]\d+)?$/.test(value)) {
+    value = value.replaceAll(" ", "");
+  } else if (/^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(value)) {
+    // For KWD, “1,234” could be 1.234 or 1234. Require an unambiguous entry.
+    if (digits === 3 && /^\d+,\d{3}$/.test(value)) return NaN;
+    value = value.replaceAll(",", "");
+  } else if (/^\d{1,3}(?:\.\d{3})+,\d+$/.test(value)) {
+    value = value.replaceAll(".", "");
+  }
+  value = value.replace(",", ".");
+  if (!/^(?:\d+|\d*\.\d+)$/.test(value)) return NaN;
+  const fraction = value.split(".")[1] ?? "";
+  if (!allowRounding && fraction.replace(/0+$/, "").length > digits) return NaN;
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount : NaN;
+}

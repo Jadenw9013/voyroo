@@ -17,8 +17,9 @@ export function everyone(trip: Pick<Trip, "people">, me: string): string[] {
   return [...new Set([me, ...trip.people].filter(Boolean))];
 }
 
-/** The currency totals combine into: home if the trip has one, else the local one. */
-export const homeCurrency = (trip: Pick<Trip, "currency" | "homeCurrency">) => trip.homeCurrency ?? trip.currency;
+/** Keep a combined ledger in the currency the group has already used to repay it. */
+export const homeCurrency = (trip: Pick<Trip, "currency" | "homeCurrency" | "expenses">) =>
+  trip.expenses?.find((e) => e.settlement && e.settlementBasis === "combined")?.currency ?? trip.homeCurrency ?? trip.currency;
 
 /**
  * Splits whole minor units by weight. Each gets the floor of their part; the
@@ -212,8 +213,7 @@ export function rateFor(e: Pick<Expense, "currency" | "fx">, to: string, rates: 
  * floors, then the shortfall goes to the largest remainders. Converted
  * balances stay at zero overall instead of leaving a stray cent.
  */
-export function roundToSum(values: number[]): number[] {
-  const target = Math.round(values.reduce((a, b) => a + b, 0));
+export function roundToSum(values: number[], target = Math.round(values.reduce((a, b) => a + b, 0))): number[] {
   const out = values.map(Math.floor);
   let left = target - out.reduce((a, b) => a + b, 0);
   const order = values.map((v, i) => ({ i, frac: v - out[i] })).sort((a, b) => b.frac - a.frac || a.i - b.i);
@@ -228,16 +228,15 @@ export interface Combined extends Balances {
   left: Expense[];
 }
 
+type ConvertedLedger = Map<string, { total: number; shares: Map<string, number> }>;
+
 /** Every currency in one, converted to `to` with each expense's own rate. */
 export function combinedBalances(expenses: Expense[], to: string, rates: Rates | null | undefined, names: string[] = []): Combined {
   const { by, person } = tally(names);
-  const nets = new Map<string, number>();
-  const paid = new Map<string, number>();
-  const share = new Map<string, number>();
-  const add = (m: Map<string, number>, k: string, v: number) => m.set(k, (m.get(k) ?? 0) + v);
-  let spent = 0;
-  let approximate = 0;
+  const purchases: ConvertedLedger = new Map();
+  const repayments: ConvertedLedger = new Map();
   let count = 0;
+  let approximate = 0;
   const left: Expense[] = [];
   for (const e of expenses) {
     const r = rateFor(e, to, rates);
@@ -246,31 +245,40 @@ export function combinedBalances(expenses: Expense[], to: string, rates: Rates |
       continue;
     }
     if (!r.locked) approximate++;
-    // Minor units of the expense's currency → minor units of `to`, unrounded until the end.
-    const k = (r.rate * 10 ** minorDigits(to)) / 10 ** minorDigits(e.currency);
-    const total = toMinor(e.amount, e.currency) * k;
-    person(e.paidBy);
-    add(nets, e.paidBy, total);
-    if (!e.settlement) {
-      add(paid, e.paidBy, total);
-      spent += total;
-      count++;
-    }
-    for (const s of shares(e)) {
-      person(s.name);
-      add(nets, s.name, -s.minor * k);
-      if (!e.settlement) add(share, s.name, s.minor * k);
+    if (!e.settlement) count++;
+    const factor = (r.rate * 10 ** minorDigits(to)) / 10 ** minorDigits(e.currency);
+    const ledger = e.settlement ? repayments : purchases;
+    const payer = ledger.get(e.paidBy) ?? { total: 0, shares: new Map<string, number>() };
+    ledger.set(e.paidBy, payer);
+    payer.total += toMinor(e.amount, e.currency) * factor;
+    for (const { name, minor } of shares(e)) {
+      payer.shares.set(name, (payer.shares.get(name) ?? 0) + minor * factor);
     }
   }
-  const people = [...by.keys()];
-  const rounded = roundToSum(people.map((n) => nets.get(n) ?? 0));
-  people.forEach((n, i) => {
-    const p = by.get(n)!;
-    p.net = rounded[i];
-    p.paid = Math.round(paid.get(n) ?? 0);
-    p.share = Math.round(share.get(n) ?? 0);
-  });
-  return { currency: to, people: ordered(by), spent: Math.round(spent), count, approximate, left };
+
+  // Keep fractions across purchases. Once rounded, each payer's credit is
+  // exactly the amount divided among their travelers. Equal remainders follow
+  // saved ledger order, regardless of who is looking at the balances.
+  function applyConverted(ledger: ConvertedLedger, isRepayment: boolean) {
+    const payers = [...ledger];
+    const totals = roundToSum(payers.map(([, payer]) => payer.total));
+    payers.forEach(([name, payer], i) => {
+      const p = person(name);
+      p.net += totals[i];
+      if (!isRepayment) p.paid += totals[i];
+      const participants = [...payer.shares];
+      const parts = roundToSum(participants.map(([, amount]) => amount), totals[i]);
+      participants.forEach(([member], j) => {
+        const recipient = person(member);
+        recipient.net -= parts[j];
+        if (!isRepayment) recipient.share += parts[j];
+      });
+    });
+    return totals.reduce((sum, n) => sum + n, 0);
+  }
+  const spent = applyConverted(purchases, false);
+  applyConverted(repayments, true);
+  return { currency: to, people: ordered(by), spent, count, approximate, left };
 }
 
 // ---------------------------------------------------------------------------
