@@ -1,6 +1,6 @@
 import * as chrono from "chrono-node";
 import { extractUrls } from "./links";
-import { roundMoney } from "./money";
+import { parseExpenseAmount, roundMoney } from "./money";
 import { parsePackLine, type PackDraft } from "./packing";
 import { offsetOn, todayIn } from "./time";
 import type { ItemKind, Trip, When } from "./types";
@@ -248,10 +248,10 @@ function isCode(code: string): boolean {
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const NUMBER = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d{1,3})?|\d+(?:\.\d{1,3})?`;
+const NUMBER = String.raw`(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)*|[.,]\d+`;
 const SYMBOL = [...SYMBOLS.map(([s]) => escape(s)), "\\$"].join("|");
 /** [symbol, space, code before, space, number, space, code after]. A number never runs into a letter, a time ("7:30") or "pm". */
-const MONEY = new RegExp(String.raw`(?<![\p{L}\d.,/-])(?:(${SYMBOL})(\s?)|([A-Za-z]{3})(\s?))?(${NUMBER})(?:(\s?)([A-Za-z]{3})(?!\p{L})|(?![\p{L}\d:/-]|[.,]\d|\s?(?:am|pm|a\.m|p\.m)\b))`, "gu");
+const MONEY = new RegExp(String.raw`(?<![\p{L}\d.,:/-])(?:(${SYMBOL})(\s?)|([A-Za-z]{3})(\s?))?(${NUMBER})(?:(\s?)([A-Za-z]{3})(?!\p{L})|(?![\p{L}\d:/-]|[.,]\d|\s?(?:am|pm|a\.m|p\.m)\b))`, "gu");
 
 const WORD = String.raw`\p{L}[\p{L}'-]*`;
 const EVERYONE = /^(all|everyone|everybody|evenly|equally|us|group)$/i;
@@ -277,10 +277,10 @@ function moneyIn(text: string, ctx: ParseContext, names: Set<string>): Found | n
   const found: (Found & { said: boolean })[] = [];
   for (const m of text.matchAll(MONEY)) {
     const [, symbol, s1 = "", before, s2 = "", num, s3 = "", after] = m;
-    const amount = Number(num.replace(/,/g, ""));
-    if (!(amount > 0)) continue;
     const bySymbol = symbol ? (symbol === "$" ? dollar : SYMBOLS.find(([s]) => s === symbol)![1]) : null;
     const currency = bySymbol ?? code(before) ?? code(after);
+    const amount = parseExpenseAmount(num, currency ?? local, true);
+    if (!(amount > 0)) continue;
     // Keep the words beside the number that weren't its currency ("for 420" keeps "for").
     const lead = bySymbol ? symbol + s1 : currency && code(before) === currency ? before + s2 : "";
     const tail = currency && code(after) === currency ? s3 + after : "";

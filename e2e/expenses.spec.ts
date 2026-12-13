@@ -67,7 +67,26 @@ test("log a dinner in one line, see who owes whom, settle up and undo", async ({
 
   const settle = page.getByRole("region", { name: "Settle up" });
   const mine = settle.getByRole("listitem").filter({ hasText: "You pay Ana Q105" });
-  await mine.getByRole("button", { name: "Mark settled" }).click();
+  await mine.getByRole("button", { name: "Record payment" }).click();
+  const payment = page.getByRole("dialog", { name: "Record payment" });
+  const amountPaid = payment.getByLabel("Amount paid (GTQ)");
+  await expect(amountPaid).toHaveValue("105");
+  await amountPaid.fill("106");
+  await expect(payment.getByRole("button", { name: "Save payment" })).toBeDisabled();
+  await amountPaid.fill("12,50");
+  await expect(payment).toContainText("Remaining on this payment: Q92.50");
+  await payment.getByRole("button", { name: "Save payment" }).click();
+  await expect(balances.getByText("You owe Q92.50")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Totals" })).toContainText("Spent so farQ420");
+  const recorded = page.getByRole("region", { name: "Logged" }).getByRole("button", { name: /You paid Ana back/ });
+  await recorded.click();
+  const receipt = page.getByRole("dialog", { name: "Payment", exact: true });
+  await expect(receipt).toContainText("Q12.50");
+  await expect(receipt.getByRole("radiogroup", { name: "How to split it" })).toHaveCount(0);
+  await receipt.getByRole("button", { name: "Remove payment" }).click();
+  await expect(balances.getByText("You owe Q105")).toBeVisible();
+  await mine.getByRole("button", { name: "Record payment" }).click();
+  await payment.getByRole("button", { name: "Save payment" }).click();
   await expect(toast(page, "Recorded Sam paid Ana Q105")).toBeVisible();
   await expect(balances.getByText("You're square")).toBeVisible();
   await expect(settle.getByText("You pay Ana")).toHaveCount(0);
@@ -80,6 +99,63 @@ test("log a dinner in one line, see who owes whom, settle up and undo", async ({
   // Back returns to To-do, the way it came.
   await page.goBack();
   await expect(page).toHaveURL(/\/t\/guatemala\/todo$/);
+});
+
+test("settle a trip in its home currency without paying twice from another tab", async ({ page }) => {
+  await join(page);
+  await reset(page);
+  const bill = { id: "e_lunch", title: "Lunch", paidBy: "Ana", date: "2026-11-26", addedAt: 1, split: { how: "equal", among: ["Sam"] }, amount: 80, currency: "GTQ", fx: { to: "USD", rate: 0.125, on: "2026-11-26" } };
+  await ops(page, [{ op: "expense.add", expense: bill }]);
+  await page.goto(`${TRIP}/expenses`);
+  await page.getByRole("radio", { name: "All in USD" }).click();
+  const settle = page.getByRole("region", { name: "Settle up" });
+  await expect(settle).toContainText("You pay Ana $10");
+  await settle.getByRole("button", { name: "Record payment" }).click();
+  await page.getByRole("dialog", { name: "Record payment" }).getByRole("button", { name: "Save payment" }).click();
+  await expect(settle).toContainText("Everyone’s square.");
+  await page.getByRole("radio", { name: "In GTQ" }).click();
+  await expect(page.getByText("Your group records repayments together in USD.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Record payment" })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "All in USD" })).toBeChecked();
+  await expect(settle).toContainText("Everyone’s square.");
+});
+
+test("a different traveler can edit a dinner note without moving the extra cent", async ({ page }) => {
+  await join(page);
+  await reset(page);
+  const among = ["Ana", "Sam", "Ben"];
+  await ops(page, [{ op: "expense.add", expense: { id: "e_penny", title: "Dinner", paidBy: "Ana", date: "2026-11-26", addedAt: 1, split: { how: "equal", among }, amount: 10, currency: "USD" } }]);
+  await page.goto(`${TRIP}/expenses`);
+  await page.getByRole("region", { name: "Logged" }).getByRole("button", { name: /Dinner/ }).click();
+  const edit = page.getByRole("dialog", { name: "Edit expense" });
+  await edit.getByText("What it was for and a note").click();
+  await edit.getByLabel("Note", { exact: true }).fill("Includes tip");
+  await edit.getByRole("button", { name: "Save changes" }).click();
+  await expect.poll(async () => (await tripNow(page)).expenses?.[0]).toMatchObject({ note: "Includes tip", split: { how: "equal", among } });
+  await expect(page.getByRole("region", { name: "Balances" })).toContainText("You owe $3.33");
+});
+
+test("credits an older home-currency repayment after reviewing the method and saving a missing rate", async ({ page }) => {
+  await join(page);
+  await reset(page);
+  const bill = { id: "e_older_lunch", title: "Lunch", paidBy: "Ana", date: "2026-11-26", addedAt: 1, split: { how: "equal", among: ["Sam"] }, amount: 77, currency: "GTQ" };
+  const oldPayment = { ...bill, id: "e_older_payment", title: "Paid Ana back", paidBy: "Sam", split: { how: "exact", among: [{ name: "Ana", amount: 4 }] }, amount: 4, currency: "USD", settlement: true };
+  await ops(page, [{ op: "expense.add", expense: bill }, { op: "expense.add", expense: oldPayment }]);
+  await page.goto(`${TRIP}/expenses`);
+  await expect(page.getByRole("button", { name: "Record payment" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Together in USD" }).click();
+  await page.getByText("Review missing exchange rates", { exact: true }).click();
+  await page.getByRole("button", { name: "Lunch · Q77" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit expense" });
+  await expect(edit).toContainText("About $10");
+  await edit.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("region", { name: "Settle up" })).toContainText("You pay Ana $6");
+  await page.getByRole("button", { name: "Record payment" }).click();
+  await page.getByRole("button", { name: "Save payment" }).click();
+  await expect(page.getByRole("region", { name: "Settle up" })).toContainText("Everyone’s square.");
+  await page.getByRole("radio", { name: "In GTQ" }).click();
+  await expect(page.getByRole("button", { name: "Record payment" })).toHaveCount(0);
 });
 
 test("log a booking's price from its page, change the split, then remove it", async ({ page }) => {

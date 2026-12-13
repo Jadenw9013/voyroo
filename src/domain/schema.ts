@@ -185,11 +185,13 @@ export const ExpenseSchema = z
     fx: FxSchema.optional(),
     receiptId: Id.optional(),
     settlement: z.literal(true).optional(),
+    settlementBasis: z.enum(["original", "combined"]).optional(),
     addedBy: FirstName.optional(),
     addedAt: z.number().int().nonnegative(),
   })
   .strict()
-  .superRefine(splitAddsUp);
+  .superRefine(splitAddsUp)
+  .refine((e) => !e.settlementBasis || e.settlement, { message: "Only a repayment can have a settlement basis", path: ["settlementBasis"] });
 
 export const PackCategorySchema = z.enum(["documents", "clothes", "toiletries", "health", "tech", "gear", "snacks", "other"]);
 
@@ -390,6 +392,8 @@ export const CommentPatch = z
 // Ops
 
 const index = z.number().int().nonnegative().optional();
+// Balances in minor units, as shown when a member recorded a payment.
+const expectedPayment = z.object({ fromNet: z.number().int().negative(), toNet: z.number().int().positive(), basis: z.literal("combined").optional() }).strict().optional();
 
 export const OpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("item.add"), item: ItemSchema, index }).strict(),
@@ -412,7 +416,7 @@ export const OpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("pack.check"), id: Id, who: FirstName, packed: z.boolean() }).strict(),
   z.object({ op: z.literal("pack.remove"), id: Id }).strict(),
   z.object({ op: z.literal("trip.update"), set: TripPatch }).strict(),
-  z.object({ op: z.literal("expense.add"), expense: ExpenseSchema, index }).strict(),
+  z.object({ op: z.literal("expense.add"), expense: ExpenseSchema, index, expectedPayment }).strict(),
   z.object({ op: z.literal("expense.update"), id: Id, set: ExpensePatch }).strict(),
   z.object({ op: z.literal("expense.remove"), id: Id }).strict(),
   // Votes and comments: each person changes only their own (see discuss.ts).

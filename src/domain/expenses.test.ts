@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { seedTrip } from "@/server/seed";
 import { prepareChange } from "./change";
-import { allocate, balancesByCurrency, combinedBalances, fxFor, rateBetween, roundToSum, settlement, settleUp, shares, type Rates } from "./expenses";
+import { allocate, balancesByCurrency, combinedBalances, fxFor, homeCurrency, rateBetween, roundToSum, settlement, settleUp, shares, type Rates } from "./expenses";
 import { upgradeTrip } from "./migrate";
 import { formatMoney, roundMoney, toMinor } from "./money";
 import type { Op } from "./ops";
@@ -209,6 +209,23 @@ describe("currencies", () => {
     expect(fxFor("GTQ", "USD", rates)).toEqual({ to: "USD", rate: 0.12987013, on: "2026-10-31" });
   });
 
+  it("keeps a combined repayment ledger in its original currency after the trip's home currency changes", () => {
+    const bill = expense(80, "Ana", ["Ana", "Ben"], { fx: { to: "USD", rate: 0.125, on: "2026-11-27" } });
+    const payment = (id: string, amount: number, balance: number) => ({
+      op: "expense.add",
+      expense: settlement({ from: "Ben", to: "Ana", amount, currency: "USD" }, { id, date: bill.date, by: "Ben", at: 1 }),
+      expectedPayment: { basis: "combined", fromNet: -balance, toNet: balance },
+    });
+    const partial = prepareChange(state({ ...base, expenses: [bill] }), [payment("e_first", 100, 500)], { author: "Ben" });
+    if (!partial.ok) throw new Error(partial.issues[0].message);
+    const updated = { ...partial.trip, homeCurrency: "EUR" };
+    expect(homeCurrency(updated)).toBe("USD");
+    const paid = prepareChange(state(updated), [payment("e_final", 400, 400)], { author: "Ben" });
+    if (!paid.ok) throw new Error(paid.issues[0].message);
+    expect(settleUp(combinedBalances(paid.trip.expenses!, "USD", null).people, "USD")).toEqual([]);
+    expect(homeCurrency({ ...updated, expenses: [bill] })).toBe("EUR");
+  });
+
   it("converts with each expense's own locked rate, so totals don't drift when rates move", () => {
     const list = [expense(770, "Ana", ALL, { fx: { to: "USD", rate: 0.1, on: "2026-11-01" } }), expense(40, "Ben", ["Ana", "Ben"], { currency: "USD" })];
     const c = combinedBalances(list, "USD", rates);
@@ -238,6 +255,38 @@ describe("currencies", () => {
     expect(sum(c.people.map((p) => p.net))).toBe(0);
     expect(roundToSum([1.4, 1.4, -2.8])).toEqual([2, 1, -3]);
     expect(sum(roundToSum([0.333, 0.333, 0.334]))).toBe(1);
+  });
+
+  it("shows the same converted cent to every traveler and reconciles it to the split", () => {
+    const bill = expense(0.02, "Ana", ["Ben", "Cy"], { fx: { to: "USD", rate: 0.5, on: "2026-11-01" } });
+    const ana = combinedBalances([bill], "USD", null, ["Ana", "Ben", "Cy"]);
+    const cy = combinedBalances([bill], "USD", null, ["Cy", "Ana", "Ben"]);
+    expect(ana.people).toEqual(cy.people);
+    expect(ana.spent).toBe(1);
+    expect(ana.people).toContainEqual({ name: "Ben", paid: 0, share: 1, net: -1 });
+    expect(ana.people).toContainEqual({ name: "Cy", paid: 0, share: 0, net: 0 });
+    expect(sum(ana.people.map((p) => p.share))).toBe(ana.spent);
+  });
+
+  it("retains fractions across purchases so paid, shares and total spending agree", () => {
+    const fx = { to: "USD", rate: 0.49, on: "2026-11-01" };
+    const bills = [expense(0.01, "Ana", ["Cy"], { fx }), expense(0.01, "Ben", ["Dee"], { fx })];
+    const combined = combinedBalances(bills, "USD", null);
+    expect(combined.spent).toBe(1);
+    expect(sum(combined.people.map((p) => p.paid))).toBe(combined.spent);
+    expect(sum(combined.people.map((p) => p.share))).toBe(combined.spent);
+    for (const p of combined.people) expect(p.paid - p.share).toBe(p.net);
+  });
+
+  it("accumulates each traveler's fractional shares before handing out the last cent", () => {
+    const fx = { to: "USD", rate: 0.5, on: "2026-11-01" };
+    const bills = Array.from({ length: 10 }, () => expense(0.02, "Ana", ["Ben", "Cy"], { fx }));
+    const combined = combinedBalances(bills, "USD", null);
+    expect(net(combined)).toEqual({ Ana: 10, Ben: -5, Cy: -5 });
+    const payments = settleUp(combined.people, "USD").map((transfer, i) => settlement(transfer, { id: `payment-${i}`, date: "2026-12-01", by: "Ana", at: 1 }));
+    const after = combinedBalances([...bills, ...payments], "USD", null);
+    expect(after.spent).toBe(10);
+    expect(net(after)).toEqual({ Ana: 0, Ben: 0, Cy: 0 });
   });
 
   it("converts between currencies with different decimals", () => {

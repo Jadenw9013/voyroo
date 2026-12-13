@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import { costs } from "@/domain/derive";
-import { balancesByCurrency, byDate, combinedBalances, everyone, fxFor, homeCurrency, settlement, settleUp, shareOf, splitNames, type Balances, type Transfer } from "@/domain/expenses";
-import { newId } from "@/domain/ids";
+import { balancesByCurrency, byDate, combinedBalances, everyone, homeCurrency, shareOf, splitNames, type Balances } from "@/domain/expenses";
+import { repaymentMode } from "@/domain/repayment-mode";
 import { formatMinor, formatMoney } from "@/domain/money";
-import { formatDay, todayIn } from "@/domain/time";
+import { formatDay } from "@/domain/time";
 import type { Expense, Trip } from "@/domain/types";
 import type { View } from "@/client/router";
 import { useRates } from "@/client/rates";
@@ -16,6 +16,7 @@ import { btn, SectionTitle } from "@/ui/kit";
 import { SyncLine } from "../SyncLine";
 import { TodoNav } from "../todo/Todo";
 import { ExpenseSheet } from "./ExpenseForm";
+import { Repayments } from "./Repayments";
 
 /*
  * Expenses: who paid what, where everyone stands, and the few payments that
@@ -40,9 +41,16 @@ export function Expenses({ go }: { go: (v: View) => void }) {
   const currencies = perCurrency.map((b) => b.currency);
   const views = combined ? (currencies.length > 1 ? ["all", ...currencies] : [...currencies, "all"]) : currencies;
   const [picked, setPicked] = useState<string | null>(null);
-  const shown = picked && views.includes(picked) ? picked : (views[0] ?? trip.currency);
+  const mode = repaymentMode(list, home);
+  const [olderMethod, setOlderMethod] = useState<"original" | "combined" | null>(null);
+  const method = mode === "review" ? olderMethod : mode;
+  const defaultView = method === "combined" && combined ? "all" : method === "original" ? currencies[0] : views[0];
+  const shown = picked && views.includes(picked) ? picked : (defaultView ?? trip.currency);
   const current: Balances | null = shown === "all" ? combined : (perCurrency.find((b) => b.currency === shown) ?? null);
-  const plan = current ? settleUp(current.people, current.currency) : [];
+  const basis = shown === "all" || (!mixed && method === "combined") ? "combined" : "original";
+  const otherMethod = mixed && (basis === "original" ? method === "combined" : method === "original");
+  const missingRates = shown === "all" && !!combined && (combined.approximate > 0 || combined.left.length > 0);
+  const canRepay = method !== null && !otherMethod && !missingRates;
 
   return (
     <div className="flex flex-col gap-6 px-4 pt-4 md:px-0">
@@ -50,7 +58,7 @@ export function Expenses({ go }: { go: (v: View) => void }) {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="sr-only">Expenses</h1>
-          <p className="text-base text-muted">Who paid what, and who owes whom.</p>
+          <p className="text-base text-muted">Split bills, track balances and record repayments.</p>
         </div>
         <button type="button" onClick={() => setEditing({})} className={btn.primary}>
           <Icon name="plus" />
@@ -87,9 +95,40 @@ export function Expenses({ go }: { go: (v: View) => void }) {
                 ))}
               </div>
             )}
-            {current && <Standing balances={current} me={me} />}
-            {current && <SettleUp plan={plan} trip={trip} />}
+            {mode === "review" && !olderMethod && (
+              <section aria-labelledby="repayment-method" className="flex flex-col gap-3 border-l-2 border-accent bg-sunken p-4">
+                <h2 id="repayment-method" className="font-bold">How did your group settle earlier payments?</h2>
+                <p className="text-base text-muted">This trip has earlier repayments in {home}. Choose how your group counted them so a friend who already paid is credited correctly.</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={btn.secondary} onClick={() => { setOlderMethod("original"); setPicked(currencies[0]); }}>Each currency separately</button>
+                  <button type="button" className={btn.secondary} onClick={() => { setOlderMethod("combined"); setPicked("all"); }}>Together in {home}</button>
+                </div>
+              </section>
+            )}
             {shown === "all" && combined && <ConvertNote combined={combined} source={saved?.source} />}
+            {current && <Standing balances={current} me={me} showNet={canRepay} />}
+            {current && canRepay && <Repayments key={shown} balances={current} basis={basis} rates={saved?.rates} chooseMethod={mixed && (mode === "open" || mode === "review")} />}
+            {otherMethod && <p className="text-base text-muted">{method === "combined" ? `Your group records repayments together in ${home}. Open All in ${home} to see what’s left to pay.` : "Your group records repayments in the original currencies. Select a currency to see who owes whom."}</p>}
+            {missingRates && !otherMethod && (
+              <details className="border-y border-line py-2">
+                <summary className="min-h-11 cursor-pointer py-2 font-semibold">Review missing exchange rates</summary>
+                <p className="py-2 text-base text-muted">
+                  To settle together in {home}, each entry needs a saved rate. Open an entry to review the available rate and save it.
+                  {method !== "combined" && " You can also settle in the original currencies."}
+                </p>
+                <ul className="max-h-56 overflow-y-auto">
+                  {list.filter((entry) => entry.currency !== home && entry.fx?.to !== home).map((entry) => (
+                    <li key={entry.id}>
+                      <button type="button" className={btn.quiet} onClick={() => setEditing({ expense: entry })}>
+                        {entry.title} · {formatMoney(entry.amount, entry.currency)}
+                      </button>
+                      {entry.fx && <span className="block px-3 text-sm text-muted">Rate saved in {entry.fx.to}.</span>}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {mode === "review" && olderMethod && <button type="button" className={`${btn.quiet} self-start`} onClick={() => setOlderMethod(null)}>Reconsider how earlier payments were counted</button>}
           </div>
           <ExpenseList expenses={list} me={me} trip={trip} onOpen={(expense) => setEditing({ expense })} go={go} />
         </div>
@@ -126,14 +165,14 @@ export function StandingWords({ net, currency, you }: { net: number; currency: s
   );
 }
 
-function Standing({ balances, me }: { balances: Balances; me: string }) {
+function Standing({ balances, me, showNet }: { balances: Balances; me: string; showNet: boolean }) {
   const you = balances.people.find((p) => p.name === me);
   return (
     <section aria-labelledby="balances">
       <SectionTitle>
-        <span id="balances">Balances</span>
+        <span id="balances">{showNet ? "Balances" : "Spending breakdown"}</span>
       </SectionTitle>
-      {you && (
+      {showNet && you && (
         <p className="mb-3 text-xl">
           <StandingWords net={you.net} currency={balances.currency} you />
         </p>
@@ -148,9 +187,7 @@ function Standing({ balances, me }: { balances: Balances; me: string }) {
                 Paid {formatMinor(p.paid, balances.currency)}, share {formatMinor(p.share, balances.currency)}
               </span>
             </span>
-            <span className="text-base">
-              <StandingWords net={p.net} currency={balances.currency} />
-            </span>
+            {showNet && <span className="text-base"><StandingWords net={p.net} currency={balances.currency} /></span>}
           </li>
         ))}
       </ul>
@@ -158,63 +195,14 @@ function Standing({ balances, me }: { balances: Balances; me: string }) {
   );
 }
 
-/** The payments that square everyone up, each with "Mark settled" for when it's been paid. */
-function SettleUp({ plan, trip }: { plan: Transfer[]; trip: Trip }) {
-  const { apply, me, tripId } = useTrip();
-  const saved = useRates(tripId);
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <section aria-labelledby="settle-up">
-      <SectionTitle>
-        <span id="settle-up">Settle up</span>
-      </SectionTitle>
-      {plan.length === 0 ? (
-        <p className="flex items-center gap-2 text-base text-muted">
-          <Icon name="check" className="size-4" />
-          Everyone&apos;s square.
-        </p>
-      ) : (
-        <ul className="flex flex-col divide-y divide-line">
-          {plan.map((t) => (
-            <li key={`${t.from}-${t.to}`} className="flex flex-wrap items-center gap-3 py-3">
-              <p className="min-w-0 flex-1 text-base">
-                <strong>{t.from === me ? "You" : t.from}</strong> {t.from === me ? "pay" : "pays"} <strong>{t.to === me ? "you" : t.to}</strong> <strong className="tnum">{formatMinor(t.amount, t.currency)}</strong>
-              </p>
-              <button
-                type="button"
-                onClick={async () => {
-                  setError(null);
-                  const fx = fxFor(t.currency, homeCurrency(trip), saved?.rates);
-                  const r = await apply([{ op: "expense.add", expense: settlement(t, { id: newId("e"), date: todayIn(trip.tz), by: me, at: Date.now(), fx }) }]);
-                  if (!r.ok) setError(r.error);
-                }}
-                className={`${btn.secondary} min-h-11 text-sm`}
-              >
-                <Icon name="check" className="size-4" />
-                Mark settled
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {error && (
-        <p role="alert" className="mt-2 text-base font-semibold text-danger">
-          {error}
-        </p>
-      )}
-      {plan.length > 0 && <p className="mt-2 text-sm text-muted">Paid it back? Mark it settled and it goes on the list, with Undo.</p>}
-    </section>
-  );
-}
-
 function ConvertNote({ combined, source }: { combined: ReturnType<typeof combinedBalances>; source?: { name: string; url: string } }) {
   return (
     <div className="flex flex-col gap-1 px-1 text-sm text-muted">
-      <p>Each expense is converted at the rate saved when it was logged, so these don&apos;t move with the markets.</p>
-      {combined.approximate > 0 && <p>{combined.approximate === 1 ? "One expense had no rate saved and uses" : `${combined.approximate} expenses had no rate saved and use`} today&apos;s.</p>}
+      <p>Amounts use the exchange rate saved with each entry when available.</p>
+      {combined.approximate > 0 && <p>{combined.approximate === 1 ? "One expense had no rate saved and uses" : `${combined.approximate} expenses had no rate saved and use`} the latest rate on this device.</p>}
       {combined.left.length > 0 && (
         <p className="font-semibold text-todo">
-          {combined.left.length === 1 ? "One expense is" : `${combined.left.length} expenses are`} left out: there are no exchange rates on this phone yet. They&apos;re in the per-currency balances.
+          {combined.left.length === 1 ? "One expense is" : `${combined.left.length} expenses are`} excluded from this estimate because a rate is unavailable. You can see each entry in its original currency.
         </p>
       )}
       {source && (
@@ -283,7 +271,7 @@ function ExpenseRow({ expense: e, me, trip, onOpen, go }: { expense: Expense; me
         </span>
         <span className="shrink-0 text-right">
           <span className="tnum block text-base font-bold">{formatMoney(e.amount, e.currency)}</span>
-          {!e.settlement && <span className="tnum block text-sm text-muted">{mine ? `Your share ${formatMinor(mine, e.currency)}` : "Not in it"}</span>}
+          {!e.settlement && <span className="tnum block text-sm text-muted">{splitNames(e.split).includes(me) ? `Your share ${formatMinor(mine, e.currency)}` : "Not in it"}</span>}
         </span>
       </button>
       {item && (
@@ -297,6 +285,7 @@ function ExpenseRow({ expense: e, me, trip, onOpen, go }: { expense: Expense; me
 
 function Totals({ trip, perCurrency, combined }: { trip: Trip; perCurrency: Balances[]; combined: ReturnType<typeof combinedBalances> | null }) {
   const planned = costs(trip);
+  const spending = perCurrency.filter((balance) => balance.count > 0);
   if (!perCurrency.length && !planned.length) return null;
   return (
     <section aria-labelledby="totals">
@@ -308,8 +297,8 @@ function Totals({ trip, perCurrency, combined }: { trip: Trip; perCurrency: Bala
           <div className="flex flex-wrap justify-between gap-x-3 py-1">
             <dt className="font-semibold text-muted">Spent so far</dt>
             <dd className="tnum text-right font-semibold">
-              {perCurrency.map((b) => formatMinor(b.spent, b.currency)).join(" + ")}
-              {combined && perCurrency.length > 1 && combined.left.length === 0 && <span className="text-muted"> = about {formatMinor(combined.spent, combined.currency)}</span>}
+              {spending.map((b) => formatMinor(b.spent, b.currency)).join(" + ") || formatMinor(0, homeCurrency(trip))}
+              {combined && spending.length > 1 && combined.left.length === 0 && <span className="text-muted"> = about {formatMinor(combined.spent, combined.currency)}</span>}
             </dd>
           </div>
         )}
