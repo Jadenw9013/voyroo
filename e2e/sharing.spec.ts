@@ -1,4 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
+import type { TripState } from "@/domain/types";
 import { test, expect } from "./fixtures";
 
 test("home logo and new trip work at phone, tablet and desktop widths", async ({ page }, testInfo) => {
@@ -45,9 +46,15 @@ test("share a view-only itinerary without sign-up, then revoke it", async ({ pag
   await page.getByLabel("Passcode").fill("volcano");
   await page.getByRole("button", { name: "Join the trip" }).click();
   await page.waitForURL(/\/t\/guatemala$/);
-  const update = await page.request.post("/api/t/guatemala/ops", { data: { ops: [{ op: "trip.update", set: { notes: "PRIVATE-NOTE-NOT-FOR-PRESENTATION" } }] } });
+  // The shared test server can retain a viewing link from a failed attempt.
+  expect((await page.request.delete("/api/t/guatemala/preview")).ok()).toBe(true);
+  // The seed has stays and activities. Supply a meal even when the dinner tests haven't run.
+  const update = await page.request.post("/api/t/guatemala/ops", { data: { key: "sharing_setup", ops: [
+    { op: "trip.update", set: { notes: "PRIVATE-NOTE-NOT-FOR-PRESENTATION" } },
+    { op: "item.add", item: { id: "i_sharing_lunch", kind: "food", title: "Lunch at the market", start: { date: "2026-11-24", time: "12:00" }, place: { name: "Mercado Central" } } },
+  ] } });
   expect(update.ok()).toBe(true);
-  const { trip } = await (await page.request.get("/api/t/guatemala")).json();
+  const { trip }: TripState = await (await page.request.get("/api/t/guatemala")).json();
   // The manage link carries the confirmation, so it never reaches the viewing link; nor does the price.
   const reservation = await page.request.post("/api/t/guatemala/ops", { data: { confirmed: true, ops: [{ op: "item.update", id: trip.items[0].id, set: { booking: { state: "booked", confirmation: "PRIVATE-CONFIRMATION-NOT-FOR-PRESENTATION", by: "Privbooker", price: { amount: 4321, currency: "USD" }, url: "https://example.com/manage/PRIVATE-CONFIRMATION-NOT-FOR-PRESENTATION" } } }] } });
   expect(reservation.ok()).toBe(true);
@@ -66,7 +73,7 @@ test("share a view-only itinerary without sign-up, then revoke it", async ({ pag
   const url = await sheet.getByLabel("Viewing link", { exact: true }).inputValue();
   await page.screenshot({ path: testInfo.outputPath("share-trip-mobile.png") });
   expect(url).toMatch(/\/p\/guatemala\/[a-f0-9]{64}$/);
-  const guest = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const guest = await browser.newContext({ baseURL: url, viewport: { width: 390, height: 844 } });
   try {
     const viewer = await guest.newPage();
     const response = await viewer.goto(url);
@@ -91,7 +98,9 @@ test("share a view-only itinerary without sign-up, then revoke it", async ({ pag
     await viewer.screenshot({ path: testInfo.outputPath("presentation-mobile.png") });
     const highlights = viewer.getByRole("region", { name: "Trip highlights", exact: true });
     const cards = highlights.getByRole("link");
-    await expect(cards).toHaveCount(2);
+    await expect(cards).toHaveCount(3);
+    const targets = await cards.evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+    expect(targets.map((href) => trip.items.find((item) => href === `#item-${item.id}`)?.kind).sort()).toEqual(["activity", "food", "stay"]);
     const rail = highlights.locator("ul");
     expect(await rail.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     const featurePhoto = cards.first().locator("img");
@@ -119,8 +128,8 @@ test("share a view-only itinerary without sign-up, then revoke it", async ({ pag
     // Its pictures load through the viewing link, without a trip session.
     const photo = viewer.locator("img[src^='/api/photo?']").first();
     await expect(photo).toHaveAttribute("src", /&trip=guatemala&token=[a-f0-9]{64}$/);
-    expect((await guest.request.get("http://localhost:3200/api/t/guatemala")).status()).toBe(401);
-    expect((await guest.request.post("http://localhost:3200/api/t/guatemala/ops", { data: { ops: [] } })).status()).toBe(401);
+    expect((await guest.request.get("/api/t/guatemala")).status()).toBe(401);
+    expect((await guest.request.post("/api/t/guatemala/ops", { data: { ops: [] } })).status()).toBe(401);
     expect((await guest.cookies()).some((cookie) => cookie.name.startsWith("trip_") || cookie.name === "travel_account")).toBe(false);
     expect((await new AxeBuilder({ page: viewer }).analyze()).violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => v.id)).toEqual([]);
     const stop = viewer.locator(`#days details[id="item-${trip.items[0].id}"]`);
