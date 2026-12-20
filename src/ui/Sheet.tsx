@@ -75,14 +75,14 @@ export function Sheet({
         // A tap on the backdrop lands on the dialog itself.
         if (e.target === e.currentTarget) onClose();
       }}
-      className={`${conversation ? "conversation-sheet overflow-hidden" : "m-0 mt-auto max-h-[92dvh] sm:m-auto"} w-full max-w-none rounded-t-3xl p-0 text-ink shadow-lift sm:rounded-3xl ${
+      className={`${conversation ? "conversation-sheet overflow-hidden" : "m-0 mt-auto max-h-[92dvh] sm:m-auto"} w-full max-w-none rounded-t-lg p-0 text-ink shadow-lift sm:rounded-lg ${
         wide ? "sm:w-[min(40rem,calc(100vw-2rem))]" : "sm:w-[min(30rem,calc(100vw-2rem))]"
       }`}
     >
       {open && (
         <div className={`flex flex-col ${conversation ? "h-full" : "max-h-[92dvh]"}`}>
-          <div className={`flex shrink-0 items-center justify-between gap-2 py-1.5 pr-1.5 pl-5 ${conversation ? "border-b border-line" : ""}`}>
-            <h2 id={headingId} className="min-w-0 flex-1 truncate text-lg font-bold">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line py-1.5 pr-1.5 pl-5">
+            <h2 id={headingId} className="display-heading min-w-0 flex-1 truncate text-2xl leading-tight">
               {title}
             </h2>
             {headerAction}
@@ -90,8 +90,8 @@ export function Sheet({
               <Icon name="close" />
             </button>
           </div>
-          {aboveContent && <div className="max-h-[52dvh] shrink-0 overflow-y-auto border-b border-line px-5 pb-3">{aboveContent}</div>}
-          <div className={conversation ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 overflow-y-auto px-5 pb-4"}>{children}</div>
+          {aboveContent && <div className="max-h-[52dvh] shrink-0 overflow-y-auto border-b border-line px-5 py-3">{aboveContent}</div>}
+          <div className={conversation ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 overflow-y-auto px-5 py-4"}>{children}</div>
           {footer && <div className="border-t border-line px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{footer}</div>}
           {!footer && !conversation && <div className="pb-[env(safe-area-inset-bottom)]" />}
         </div>

@@ -5,7 +5,8 @@ import { expect, test } from "./fixtures";
 for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
   test.describe(`booking imports at ${viewport.width}px`, () => {
     test.use({ viewport });
-    test("email to itinerary, offline download, receipt to group balances", async ({ page, context }) => {
+    test("email to itinerary, offline download, receipt to group balances", async ({ page, context }, testInfo) => {
+      await page.emulateMedia({ colorScheme: viewport.width < 768 ? "dark" : "light" });
       const created = await page.request.post("/api/trips", { data: {
         name: "Import test", destination: "Guatemala", startDate: "2026-12-01", endDate: "2026-12-04",
         tz: "America/Guatemala", currency: "USD", me: "Sam", passcode: "fixture-passcode",
@@ -18,7 +19,21 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
       } });
       expect(group.ok()).toBe(true);
       await page.goto(`${path}/plan`);
-      await page.getByRole("button", { name: "Import booking email", exact: true }).click();
+      const tools = page.getByRole("region", { name: "Booking tools", exact: true });
+      const importButton = tools.getByRole("button", { name: "Import booking email", exact: true });
+      const downloadButton = tools.getByRole("button", { name: "Save bookings offline", exact: true });
+      await expect(importButton).toBeVisible();
+      const importPosition = (await importButton.boundingBox())!;
+      const downloadPosition = (await downloadButton.boundingBox())!;
+      if (viewport.width < 768) {
+        expect(downloadPosition.x).toBe(importPosition.x);
+        expect(downloadPosition.y).toBeGreaterThan(importPosition.y);
+      } else {
+        expect(downloadPosition.y).toBe(importPosition.y);
+        expect(downloadPosition.x).toBeGreaterThan(importPosition.x);
+      }
+      await tools.screenshot({ path: testInfo.outputPath("booking-tools.png") });
+      await importButton.click();
       const mail = page.getByRole("dialog", { name: "Booking emails" });
       await mail.getByLabel("Or paste a confirmation email").fill(`Hotel confirmation TEST123. ${viewport.width}`);
       await mail.getByRole("button", { name: "Add bookings to itinerary" }).click();
@@ -31,7 +46,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
       await expect(page.getByText("Expedia.com", { exact: true })).toBeVisible();
       await page.goto(`${path}/plan`);
       const downloadPromise = page.waitForEvent("download");
-      await page.getByRole("button", { name: "Save bookings offline" }).click();
+      await downloadButton.click();
       const download = await downloadPromise;
       const html = await readFile((await download.path())!, "utf8");
       const offline = await context.newPage();

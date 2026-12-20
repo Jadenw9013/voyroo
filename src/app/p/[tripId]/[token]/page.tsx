@@ -55,7 +55,7 @@ export default async function PreviewPage({ params }: { params: Promise<{ tripId
   ];
 
   return (
-    <div className="shared-guide min-h-dvh bg-canvas text-ink">
+    <div className="min-h-dvh bg-canvas text-ink">
       <PreviewUpdates key={`${tripId}:${token}`} version={state.version} />
       <header className="border-b border-line pt-[env(safe-area-inset-top)] print:hidden">
         <div className="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-3 px-5 sm:px-8 lg:px-10">
@@ -64,17 +64,17 @@ export default async function PreviewPage({ params }: { params: Promise<{ tripId
         </div>
       </header>
 
-      <main id="main" className="mx-auto flex max-w-6xl flex-col gap-9 px-5 pt-8 pb-[calc(4rem+env(safe-area-inset-bottom))] sm:gap-12 sm:px-8 sm:pt-10 lg:px-10">
-        <section aria-labelledby="guide-title" className="grid items-center gap-6 md:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] md:gap-10 lg:gap-14">
+      <main id="main" className="mx-auto flex max-w-6xl flex-col gap-9 px-5 pt-4 pb-[calc(4rem+env(safe-area-inset-bottom))] sm:gap-12 sm:px-8 sm:pt-10 lg:px-10">
+        <section aria-labelledby="guide-title" className="grid grid-cols-1 items-center gap-6 md:grid-cols-[minmax(0,4fr)_minmax(0,5fr)] md:gap-10 lg:gap-14">
           <div className="flex min-w-0 flex-col items-start gap-3 lg:gap-5">
             <p className="text-base font-semibold text-accent">Shared travel guide · View only</p>
-            <h1 id="guide-title" className="shared-guide-heading shared-guide-title wrap-anywhere">{trip.name}</h1>
+            <h1 id="guide-title" className="display-heading shared-guide-title wrap-anywhere">{trip.name}</h1>
             <p className="text-lg leading-snug text-muted">
               {formatRange(trip.startDate, trip.endDate)}, {trip.startDate.slice(0, 4)}
               {travelers > 0 && <span className="block text-base">{travelers} {travelers === 1 ? "person" : "people"} going</span>}
             </p>
           </div>
-          <div className="aspect-[4/3] overflow-hidden bg-sunken print:hidden">
+          <div className="cover-photo order-first -mx-5 aspect-[5/4] overflow-hidden bg-sunken sm:mx-0 md:order-none md:aspect-[4/3] print:hidden">
             <img src={withAccess(tripCoverUrl(trip), access)} alt="" decoding="async" fetchPriority="high" className="size-full object-cover" />
           </div>
         </section>
@@ -93,9 +93,11 @@ export default async function PreviewPage({ params }: { params: Promise<{ tripId
 
         {when !== "after" && <Upcoming trip={trip} today={today} now={now} when={when} />}
 
+        <TripHighlights trip={trip} access={access} />
+
         <section id="days" aria-labelledby="days-title" className="flex scroll-mt-4 flex-col gap-5 sm:gap-6">
           <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
-            <h2 id="days-title" className="shared-guide-heading text-4xl leading-tight sm:text-5xl">Day by day</h2>
+            <h2 id="days-title" className="display-heading text-4xl leading-tight sm:text-5xl">Day by day</h2>
             <p className="max-w-sm text-base leading-snug wrap-anywhere text-muted">Times are local to {trip.destination || trip.name} unless noted.</p>
           </div>
           {days.map((d) => (
@@ -103,10 +105,10 @@ export default async function PreviewPage({ params }: { params: Promise<{ tripId
           ))}
           {saved.length > 0 && (
             <section aria-labelledby="ideas-title" className="border-t border-line-strong pt-5">
-              <h3 id="ideas-title" className="shared-guide-heading mb-2 text-3xl leading-tight">
+              <h3 id="ideas-title" className="display-heading mb-2 text-3xl leading-tight">
                 Ideas, no day yet
               </h3>
-              <ol className="divide-y divide-line">
+              <ol className="itinerary-list divide-y divide-line">
                 {saved.map((item) => (
                   <Stop key={item.id} trip={trip} item={item} access={access} />
                 ))}
@@ -117,7 +119,7 @@ export default async function PreviewPage({ params }: { params: Promise<{ tripId
         </section>
 
         <section id="map" aria-labelledby="map-title" className="flex scroll-mt-4 flex-col gap-3 print:hidden">
-          <h2 id="map-title" className="shared-guide-heading text-4xl leading-tight">
+          <h2 id="map-title" className="display-heading text-4xl leading-tight">
             Map
           </h2>
           <ShareMap trip={trip} photo={access} />
@@ -162,6 +164,53 @@ function withAccess(src: string, access: Access): string {
   return src.startsWith("/api/photo?") ? `${src}&trip=${encodeURIComponent(access.tripId)}&token=${access.token}` : src;
 }
 
+/** Feature one stop of each kind so the photos show different parts of the trip. */
+function TripHighlights({ trip, access }: { trip: Trip; access: Access }) {
+  const candidates = trip.items.flatMap((item) => {
+    const date = item.start?.date;
+    const place = (item.place?.name || item.place?.address)?.trim();
+    if (!date || date < trip.startDate || date > trip.endDate || !place || item.maybe) return [];
+    if (/\b(TBD|TBA|unknown)\b/i.test(`${item.title} ${place}`)) return [];
+    return [{ item, date, place: place.toLowerCase() }];
+  }).sort((a, b) => a.date.localeCompare(b.date));
+
+  const highlights: typeof candidates = [];
+  const places = new Set<string>();
+  for (const kind of ["activity", "food", "stay"] as const) {
+    const candidate = candidates.find(({ item, place }) => item.kind === kind && !places.has(place));
+    if (!candidate) continue;
+    highlights.push(candidate);
+    places.add(candidate.place);
+  }
+  if (!highlights.length) return null;
+  highlights.sort((a, b) => a.date.localeCompare(b.date));
+  return (
+    <section aria-labelledby="highlights-title" className="cover-photo min-w-0 print:hidden">
+      <h2 id="highlights-title" className="display-heading mb-4 text-4xl leading-tight">Trip highlights</h2>
+      <ul className={highlights.length === 1
+        ? "max-w-md"
+        : "no-scrollbar -mx-5 grid snap-x snap-mandatory auto-cols-[84%] grid-flow-col gap-4 overflow-x-auto scroll-px-5 px-5 pb-1 md:mx-0 md:auto-cols-auto md:grid-flow-row md:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] md:gap-6 md:overflow-visible md:px-0"}>
+        {highlights.map(({ item, date }) => (
+          <li key={item.id} className="min-w-0 snap-start">
+            <a href={`#item-${item.id}`} className="group flex h-full flex-col border-b border-line pb-3 focus-visible:-outline-offset-3">
+              <span className="relative block aspect-[4/3] overflow-hidden bg-sunken">
+                <img src={withAccess(itemPhotoUrl(item, trip), access)} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+              </span>
+              <span className="mt-3 flex items-start justify-between gap-2">
+                <span className="min-w-0">
+                  <time dateTime={date} className="block text-base text-muted">{formatDay(date)}</time>
+                  <span className="display-heading mt-0.5 block text-2xl leading-tight wrap-anywhere group-hover:underline group-hover:underline-offset-4">{item.title}</span>
+                </span>
+                <Icon name="chevronRight" className="mt-1 size-5 shrink-0 text-muted" />
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** "7:00 PM", plus the zone when it isn't the trip's. */
 function timeWords(when: When | null | undefined, trip: Trip): string | null {
   if (!when?.time) return null;
@@ -187,7 +236,7 @@ function Upcoming({ trip, today, now, when }: { trip: Trip; today: string; now: 
   const stay = when === "during" ? stayOn(trip, today) : null;
   return (
     <section id="today" aria-labelledby="today-title" className="flex scroll-mt-4 flex-col gap-4">
-      <h2 id="today-title" className="shared-guide-heading text-4xl leading-tight">
+      <h2 id="today-title" className="display-heading text-4xl leading-tight">
         {when === "during" ? `Today, ${weekday(today, true)} ${monthDay(today)}` : "Before you go"}
       </h2>
       {row ? (
@@ -214,7 +263,7 @@ function Ticket({ trip, row, label, until }: { trip: Trip; row: Row; label: stri
             <span>{label}</span>
             {until && <span className="tnum">· {until}</span>}
           </span>
-          <time dateTime={row.when.time ?? row.when.date} className="shared-guide-heading tnum text-4xl leading-none sm:text-5xl">{row.when.time ? formatTime(row.when.time) : formatDay(row.when.date)}</time>
+          <time dateTime={row.when.time ?? row.when.date} className="display-heading tnum text-4xl leading-none sm:text-5xl">{row.when.time ? formatTime(row.when.time) : formatDay(row.when.date)}</time>
           {zone && <span className="text-base">{zone}</span>}
         </span>
         <span className="flex min-w-0 flex-col gap-1">
@@ -279,7 +328,7 @@ function Day({ trip, date, today, last, legs, access, unit }: { trip: Trip; date
         <h3 id={`day-${date}-title`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 lg:flex-col">
           <time dateTime={date} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 lg:flex-col">
             <span className="text-base font-semibold text-muted">{weekday(date, true)}</span>
-            <span className="shared-guide-heading text-4xl leading-none lg:text-5xl">{monthDay(date)}</span>
+            <span className="display-heading text-4xl leading-none lg:text-5xl">{monthDay(date)}</span>
           </time>
           {date === today && <span className="text-base font-semibold text-accent">Today</span>}
         </h3>
@@ -296,7 +345,7 @@ function Day({ trip, date, today, last, legs, access, unit }: { trip: Trip; date
         <ShareWeatherLine tripId={access.tripId} token={access.token} date={date} unit={unit} />
       </div>
       {rows.length ? (
-        <ol className="min-w-0 divide-y divide-line border-t border-line lg:-mt-2 lg:border-t-0">
+        <ol className="itinerary-list min-w-0 divide-y divide-line border-t border-line lg:-mt-2 lg:border-t-0">
           {rows.map((r) => (
             <FragmentRow key={r.key} leg={legs.get(`${date}:${r.key}`)}>
               <Stop trip={trip} item={r.item} row={r} access={access} />
@@ -313,7 +362,7 @@ function Day({ trip, date, today, last, legs, access, unit }: { trip: Trip; date
 function FragmentRow({ leg, children }: { leg?: Shown; children: ReactNode }) {
   return (
     <>
-      <LegRow shown={leg} layout="guide" />
+      <LegRow shown={leg} />
       {children}
     </>
   );
@@ -329,24 +378,24 @@ function Stop({ trip, item, row, access }: { trip: Trip; item: Item; row?: Row; 
   const zone = row?.when.time && row.when.tz && row.when.tz !== trip.tz ? zoneName(row.when.tz).replace(/ Time$/, "") : null;
   const place = item.place?.name || item.place?.address;
   const status = ending ? null : statusOf(item);
-  const stopClass = "shared-guide-stop min-h-16 py-3.5 hover:bg-sunken focus-visible:-outline-offset-3 sm:px-2 sm:py-4";
+  const stopClass = "itinerary-stop min-h-16 py-3.5 hover:bg-sunken focus-visible:-outline-offset-3 sm:px-2 sm:py-4";
   const summary = (
     <>
       {row && (
-        <span className="shared-guide-stop-time flex min-w-0 flex-wrap items-baseline gap-x-2 text-lg leading-tight sm:flex-col">
+        <span className="itinerary-stop-time flex min-w-0 flex-wrap items-baseline gap-x-2 text-lg leading-tight">
           {row.when.time ? <time dateTime={row.when.time} className="font-semibold whitespace-nowrap text-ink">{formatTime(row.when.time)}</time> : <span className="font-semibold text-muted">Anytime</span>}
           {zone && <span className="text-base leading-snug wrap-anywhere text-muted">{zone}</span>}
         </span>
       )}
-      <span className="shared-guide-stop-media">
-        <StopMedia kind={item.kind} src={ending ? null : withAccess(itemPhotoUrl(item, trip), access)} layout="guide" />
+      <span className="itinerary-stop-media">
+        <StopMedia kind={item.kind} src={ending ? null : withAccess(itemPhotoUrl(item, trip), access)} />
       </span>
-      <span className="shared-guide-stop-info flex min-w-0 flex-col items-start gap-1 wrap-anywhere">
+      <span className="itinerary-stop-info flex min-w-0 flex-col items-start gap-1 wrap-anywhere">
         <span className="text-lg leading-snug font-bold sm:text-xl">{row ? rowTitle(row) : item.title}</span>
         {place && !ending && <span className="text-base leading-snug text-muted">{place}</span>}
         {status && <span className="mt-1">{status}</span>}
       </span>
-      <Icon name={ending ? "chevronRight" : "chevronDown"} className="shared-guide-stop-toggle size-5 text-ink group-open:rotate-180 print:hidden" />
+      <Icon name={ending ? "chevronRight" : "chevronDown"} className="itinerary-stop-toggle size-5 text-ink group-open:rotate-180 print:hidden" />
     </>
   );
   // A check-out or landing is the same stop as its start: it reads in the day, and unfolds there.
@@ -363,7 +412,7 @@ function Stop({ trip, item, row, access }: { trip: Trip; item: Item; row?: Row; 
   const posts = item.links ?? [];
   return (
     <li>
-      <details id={`item-${item.id}`} className="group scroll-mt-4">
+      <details id={`item-${item.id}`} className="group scroll-mt-4 target:bg-sunken">
         <summary data-scheduled={row ? "" : undefined} className={`${stopClass} cursor-pointer list-none group-open:border-b group-open:border-line [&::-webkit-details-marker]:hidden`}>
           {summary}
         </summary>
@@ -509,7 +558,7 @@ function EssentialsSection({ e }: { e: Essentials }) {
   const checked = !!e.checkedOn;
   return (
     <section id="essentials" aria-labelledby="essentials-title" className="flex scroll-mt-4 flex-col gap-3">
-      <h2 id="essentials-title" className="shared-guide-heading text-4xl leading-tight">
+      <h2 id="essentials-title" className="display-heading text-4xl leading-tight">
         Essentials
       </h2>
       <p className={`flex items-start gap-2 rounded-xl px-3 py-2.5 text-sm ${checked ? "bg-ok-soft text-ok" : "border border-todo bg-todo-soft text-todo"}`}>

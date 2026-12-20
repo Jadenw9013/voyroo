@@ -53,7 +53,7 @@ export function Todo({ go }: { go: (v: View) => void }) {
 
   return (
     <div className="flex flex-col gap-6 px-4 pt-4 md:px-0">
-      <h1 className="sr-only">{section === "packing" ? "Packing" : "To-do"}</h1>
+      <h1 className="display-heading text-4xl leading-tight sm:text-5xl">{section === "packing" ? "Packing" : "To-do"}</h1>
       <TodoNav current={section} go={go} />
 
       {section === "packing" ? (
@@ -78,7 +78,7 @@ export function Todo({ go }: { go: (v: View) => void }) {
                           : `Nowhere to stay ${formatDay(g.from)} to ${formatDay(addDays(g.to, 1))} (${g.count} nights)`;
                     const ask = g.kind === "flight-home" ? "Help us pick a flight home" : `Find us a place to stay the night of ${formatDay(g.from)}`;
                     return (
-                      <li key={label} className="flex flex-col gap-2.5 rounded-2xl border-2 border-dashed border-todo bg-todo-soft p-4">
+                      <li key={label} className="flex flex-col gap-2.5 border-l-2 border-todo bg-todo-soft p-4">
                         <p className="flex items-center gap-2 text-base font-bold text-todo">
                           <Icon name={g.kind === "flight-home" ? "plane" : "bed"} />
                           {label}

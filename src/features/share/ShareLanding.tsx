@@ -24,8 +24,8 @@ export function ShareLanding({ shared, title, trips }: { shared: string; title: 
   if (only) return <p className="p-6 text-base text-muted">Opening {trips[0].name}…</p>;
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-4 py-10">
-      <div className="flex flex-col gap-5 rounded-3xl border border-line bg-surface p-6 shadow-lift sm:p-8">
-        <h1 className="text-2xl font-bold">Save to which trip?</h1>
+      <div className="flex flex-col gap-5 border-y border-line-strong bg-surface p-6 sm:p-8">
+        <h1 className="display-heading text-4xl leading-tight">Save to which trip?</h1>
         <p className="truncate text-base text-muted">{urls[0] ?? shared}</p>
         <ul className="flex flex-col gap-2.5">
           {trips.map((t) => (

@@ -25,7 +25,7 @@ export function TripSettings({ section }: { section?: "essentials" } = {}) {
     <div className="flex flex-col gap-8 px-4 pt-4 md:px-0">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold">{trip.name}</h1>
+          <h1 className="display-heading text-4xl leading-tight wrap-anywhere sm:text-5xl">{trip.name}</h1>
           <p className="text-base text-muted">
             {formatRange(trip.startDate, trip.endDate)} in {trip.destination}
           </p>

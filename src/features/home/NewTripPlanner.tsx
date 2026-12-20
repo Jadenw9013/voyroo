@@ -111,9 +111,9 @@ export function NewTripPlanner({ account, initialName, initialSnapshot }: { acco
 
   return <div className="planner-layout">
     <section aria-label="Plan a new trip" className="planner-conversation">
-      <div className="planner-heading"><span className="planner-avatar"><LogoMark /></span><div><h2>Your Voyroo planner</h2><p>{busy ? "Working on your trip" : "A place to turn ‘what if’ into a plan"}</p></div>{messages.length > 0 && <button type="button" disabled={busy || saving} onClick={() => void startOver()} className="planner-reset">Start fresh</button>}</div>
+      <div className="planner-heading"><span className="planner-avatar"><LogoMark /></span><div><h2 className="display-heading">Your Voyroo planner</h2></div>{messages.length > 0 && <button type="button" disabled={busy || saving} onClick={() => void startOver()} className="planner-reset">Start fresh</button>}</div>
       <div ref={transcript} role="log" aria-label="Planning conversation" aria-live="polite" className={`planner-messages ${messages.length ? "has-messages" : ""}`}>
-        {!messages.length && <div className="planner-opening"><span className="opening-wave" aria-hidden="true">✳</span><h3>Where are we dreaming of?</h3><p>A place you’ve been thinking about. A few days off. A whole itinerary you’ve already written. Start anywhere.</p></div>}
+        {!messages.length && <div className="planner-opening"><h3 className="display-heading">Where would you like to go?</h3><p>Share a destination, your dates, or a few things you’d like to do.</p></div>}
         {messages.map((message, index) => <div key={index} className={`planning-message ${message.role}`}><span className="message-speaker">{message.role === "assistant" ? "Trip planner" : initialName || "You"}</span><p>{message.content}</p></div>)}
         {busy && <div className="planner-thinking" role="status"><span className="thinking-dots" aria-hidden="true"><i /><i /><i /></span>Thinking through your trip…<button type="button" onClick={() => controller.current?.abort()}>Pause</button></div>}
       </div>
@@ -132,8 +132,7 @@ export function NewTripPlanner({ account, initialName, initialSnapshot }: { acco
     </section>
     <aside id="trip-preview" aria-label="Your trip draft" className={`planner-preview ${draft ? "has-draft" : ""}`}>
       {!draft ? <>
-        <div className="preview-photo"><Image src="/flight-sunset-wing.jpg" alt="An airplane wing above the clouds at sunset" fill priority sizes="(max-width: 850px) 100vw, 420px" className="object-cover" /><span className="preview-photo-caption"><Icon name="plane" className="size-4" />Something to look forward to.</span></div>
-        <div className="preview-empty"><span className="draft-label"><Icon name="plan" className="size-4" />Your trip, taking shape</span><h2>The details will<br />find their place.</h2><p>As we talk, your destination, dates and day-by-day plan will appear here.</p><div className="preview-placeholders"><span><Icon name="pin" />Somewhere worth going</span><span><Icon name="today" />Dates that work for you</span><span><Icon name="activity" />Days that feel like you</span></div></div>
+        <div className="preview-empty"><h2 className="display-heading">Trip draft</h2><p>Your destination, dates, and itinerary will appear here as you plan.</p></div>
       </> : <>
         {draft.destination && (
           <div className="preview-photo">
@@ -153,7 +152,7 @@ export function NewTripPlanner({ account, initialName, initialSnapshot }: { acco
         )}
         <div className="draft-content">
         <div className="draft-status"><span className="status-dot" />{created ? "Saved and ready to go" : "Your trip draft"}<Icon name={created ? "check" : "pencil"} className="size-4" /></div>
-        <h2>{draft.name || draft.destination || "Your next adventure"}</h2>
+        <h2 className="display-heading">{draft.name || draft.destination || "Your next adventure"}</h2>
         <p className="draft-destination"><Icon name="pin" className="size-4" />{draft.destination || "Still exploring destinations"}</p>
         <div className="draft-facts"><span><Icon name="today" />{draft.startDate && draft.endDate ? formatRange(draft.startDate, draft.endDate) + `, ${draft.startDate.slice(0, 4)}` : "Dates still open"}</span><span><Icon name="users" />{account ? `${account.name.split(/\s+/)[0]} (you)` : initialName || draft.travelerName || "Your people, your pace"}</span>{days && <span><Icon name="sun" />{days} days to make your own</span>}</div>
         {draft.notes && <p className="draft-notes">{draft.notes}</p>}

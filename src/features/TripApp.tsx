@@ -96,10 +96,10 @@ function Screens({ tripId, serverNow }: { tripId: string; serverNow: number }) {
 function AddButton({ big }: { big?: boolean }) {
   const compose = useCompose();
   if (big) {
-    // The tab bar's one action: a filled circle with its words under it, so it reads as "add", not as a fifth place to go.
+    // Keep the primary action in thumb reach on the mobile bar.
     return (
       <button type="button" onClick={() => compose({})} className="flex min-h-16 flex-1 flex-col items-center justify-center gap-1 text-sm font-semibold text-ink">
-        <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-full bg-accent text-on-accent">
+        <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-md bg-accent text-on-accent">
           <Icon name="plus" className="size-6" />
         </span>
         Add or ask
@@ -107,7 +107,7 @@ function AddButton({ big }: { big?: boolean }) {
     );
   }
   return (
-    <button type="button" onClick={() => compose({})} className="flex min-h-11 items-center justify-center gap-2 rounded-full bg-accent px-4 text-sm font-bold text-on-accent">
+    <button type="button" onClick={() => compose({})} className="flex min-h-11 items-center justify-center gap-2 rounded-md bg-accent px-4 text-sm font-bold text-on-accent">
       <Icon name="plus" className="size-4" />
       Add or ask
     </button>
@@ -126,7 +126,7 @@ function BottomBar({ active, onPick }: { active: Tab; onPick: (t: Tab) => void }
         aria-current={active === t.id ? "page" : undefined}
         className={`relative flex min-h-16 flex-1 flex-col items-center justify-center gap-1 text-sm font-semibold ${active === t.id ? "text-accent" : "text-muted"}`}
       >
-        {active === t.id && <span aria-hidden="true" className="absolute top-0 h-1 w-8 rounded-b-full bg-accent" />}
+        {active === t.id && <span aria-hidden="true" className="absolute top-0 h-0.5 w-8 bg-accent" />}
         <Icon name={t.icon} className="size-6" />
         {t.label}
       </button>
@@ -170,7 +170,7 @@ function Sidebar({ active, view, onPick, onGo }: { active: Tab; view: View; onPi
                     type="button"
                     onClick={() => onPick(t.id)}
                     aria-current={isCurrent ? "page" : undefined}
-                    className={`relative flex min-h-11 w-full items-center gap-3 rounded-xl px-3.5 text-base font-semibold ${isCurrent ? "bg-accent-soft text-accent" : "text-muted hover:bg-sunken hover:text-ink"}`}
+                    className={`relative flex min-h-11 w-full items-center gap-3 border-l-2 px-3.5 text-base font-semibold ${isCurrent ? "border-accent bg-accent-soft text-ink" : "border-transparent text-muted hover:bg-sunken hover:text-ink"}`}
                   >
                     <Icon name={t.icon} className="size-5" />
                     <span>{t.label}</span>
@@ -190,7 +190,7 @@ function Sidebar({ active, view, onPick, onGo }: { active: Tab; view: View; onPi
                   type="button"
                   onClick={() => onGo(l.to)}
                   aria-current={l.on ? "page" : undefined}
-                  className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3.5 text-base ${l.on ? "bg-sunken font-semibold text-ink" : "text-muted hover:bg-sunken hover:text-ink"}`}
+                  className={`flex min-h-11 w-full items-center gap-3 border-l-2 px-3.5 text-base ${l.on ? "border-accent bg-sunken font-semibold text-ink" : "border-transparent text-muted hover:bg-sunken hover:text-ink"}`}
                 >
                   <Icon name={l.icon} className="size-5" />
                   <span>{l.label}</span>
@@ -202,7 +202,7 @@ function Sidebar({ active, view, onPick, onGo }: { active: Tab; view: View; onPi
 
         <div className="border-t border-line pt-4">
           <button type="button" onClick={() => onGo({ tab: "trip" })} className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-sunken">
-            <span className="cover-photo relative size-11 shrink-0 overflow-hidden rounded-xl bg-sunken">
+            <span className="cover-photo relative size-11 shrink-0 overflow-hidden rounded-sm bg-sunken">
               <Image src={coverSrc} alt="" fill sizes="44px" unoptimized={coverSrc.startsWith("http") || coverSrc.startsWith("/api/")} className="object-cover" />
             </span>
             <span className="min-w-0 flex-1">
@@ -235,7 +235,7 @@ function TopBar({ onShare, onGo }: { onShare: () => void; onGo: (v: View) => voi
         <button
           type="button"
           onClick={() => compose({})}
-          className="hidden min-h-11 max-w-md flex-1 items-center gap-2.5 rounded-full border border-line bg-sunken px-4 text-left text-base text-muted hover:text-ink lg:flex"
+          className="hidden min-h-11 max-w-md flex-1 items-center gap-2.5 rounded-md border border-line bg-canvas px-4 text-left text-base text-muted hover:text-ink lg:flex"
         >
           <Icon name="search" className="size-4" />
           <span className="truncate">Add a place, paste a link, or ask</span>
@@ -245,7 +245,7 @@ function TopBar({ onShare, onGo }: { onShare: () => void; onGo: (v: View) => voi
           <button
             type="button"
             onClick={() => compose({ ask: true })}
-            className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-accent-soft px-3 text-sm font-semibold text-accent hover:bg-sunken"
+            className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm font-semibold text-accent underline-offset-4 hover:bg-sunken hover:underline"
           >
             <Icon name="message" className="size-4" />
             Ask Voyroo
@@ -254,12 +254,12 @@ function TopBar({ onShare, onGo }: { onShare: () => void; onGo: (v: View) => voi
             type="button"
             aria-label="Share trip"
             onClick={onShare}
-            className="flex size-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-line text-sm font-semibold text-ink hover:bg-sunken min-[360px]:w-auto min-[360px]:px-2.5 md:px-3"
+            className="flex size-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-line-strong text-sm font-semibold text-ink hover:bg-sunken min-[360px]:w-auto min-[360px]:px-2.5 md:px-3"
           >
             <Icon name="share" className="size-5 md:size-4" />
             <span className="hidden min-[360px]:inline">Share<span className="hidden md:inline"> trip</span></span>
           </button>
-          <Link href="/?new=1" prefetch={false} className="hidden min-h-11 items-center gap-2 rounded-xl border border-line px-3 text-sm font-semibold text-ink hover:bg-sunken md:inline-flex">
+          <Link href="/?new=1" prefetch={false} className="hidden min-h-11 items-center gap-2 rounded-md border border-line px-3 text-sm font-semibold text-ink hover:bg-sunken md:inline-flex">
             <Icon name="plus" className="size-4" />
             New trip
           </Link>

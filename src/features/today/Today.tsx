@@ -11,7 +11,6 @@ import { useTrip } from "@/client/store";
 import { KindChip, StatusPill } from "@/ui/badges";
 import { Icon } from "@/ui/Icon";
 import { ActionChip, btn, useCopy } from "@/ui/kit";
-import { railList } from "@/ui/StopMedia";
 import { useCompose } from "../composer/Composer";
 import { DriverChip, DriverSheet } from "../essentials/Driver";
 import { drivable } from "@/domain/essentials";
@@ -49,7 +48,7 @@ export function Today({ day: chosen, go, serverNow }: { day?: string; go: (v: Vi
   return (
     <div className="flex flex-col gap-4 px-4 pt-4 md:px-0">
       {/* Which trip this is, for anyone in more than one; the screen's title. */}
-      <h1 className="text-2xl font-bold">{trip.name}</h1>
+      <h1 className="display-heading text-4xl leading-tight wrap-anywhere sm:text-5xl">{trip.name}</h1>
       <DayStrip
         days={tripDays(trip)}
         selected={day}
@@ -85,7 +84,7 @@ export function Today({ day: chosen, go, serverNow }: { day?: string; go: (v: Vi
 
         <section aria-labelledby="day-title" className="flex flex-col gap-4">
           <div className="flex items-center justify-between gap-3">
-            <h2 id="day-title" className="text-xl font-bold">
+            <h2 id="day-title" className="display-heading text-3xl leading-tight">
               {weekday(day, true)}, {monthDay(day)}
               {isToday && <span className="ml-2 text-base font-semibold text-muted">Today</span>}
             </h2>
@@ -99,7 +98,7 @@ export function Today({ day: chosen, go, serverNow }: { day?: string; go: (v: Vi
 
           <div aria-label={`Everything on ${formatDay(day)}`} role="group">
             {rows.length === 0 && <p className="py-2 text-base text-muted">Nothing planned yet for this day.</p>}
-            <ol className={railList(true)}>
+            <ol className="itinerary-list divide-y divide-line border-y border-line">
               {[...timed, ...untimed].map((r) => (
                 <Fragment key={r.key}>
                   <LegRow shown={legs.get(r.key)} />
@@ -135,7 +134,7 @@ function DayStrip({
     ref.current?.querySelector("[aria-current='date']")?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [selected]);
   return (
-    <ul ref={ref} className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4 md:mx-0 md:px-0" aria-label="Trip days">
+    <ul ref={ref} className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto border-y border-line px-4 md:mx-0 md:px-0" aria-label="Trip days">
       {days.map((d) => {
         const sel = d === selected;
         return (
@@ -145,10 +144,10 @@ function DayStrip({
               onClick={() => onPick(d)}
               aria-current={sel ? "date" : undefined}
               aria-label={`${weekday(d, true)} ${monthDay(d)}${d === today ? ", today" : ""}${noBed.has(d) ? ", nowhere to stay yet" : ""}`}
-              className={`flex h-16 w-13 flex-col items-center justify-center rounded-xl leading-none ${sel ? "bg-accent text-on-accent" : "text-ink hover:bg-sunken"} ${d === today && !sel ? "ring-2 ring-accent ring-inset" : ""}`}
+              className={`flex h-16 w-13 flex-col items-center justify-center border-b-2 leading-none text-ink focus-visible:-outline-offset-3 ${sel ? "border-accent bg-accent-soft" : `${d === today ? "border-line-strong" : "border-transparent"} hover:bg-sunken`}`}
             >
               <span className="text-sm font-semibold">{weekday(d)}</span>
-              <span className="tnum mt-1 text-lg font-bold">{Number(d.slice(8))}</span>
+              <span className="display-heading mt-1 text-xl">{Number(d.slice(8))}</span>
               <span aria-hidden="true" className={`mt-1 size-1.5 rounded-full ${noBed.has(d) ? "bg-todo" : "bg-transparent"}`} />
             </button>
           </li>
@@ -158,7 +157,7 @@ function DayStrip({
   );
 }
 
-/** The one loud thing on the screen: what's next, when, and one tap to get there or call. */
+/** The upcoming stop, with shortcuts for directions and contact. */
 function Ticket({ row, label, until, onOpen }: { row: Row; label: string; until: string | null; onOpen: () => void }) {
   const { trip } = useTrip();
   const copy = useCopy();
@@ -171,19 +170,19 @@ function Ticket({ row, label, until, onOpen }: { row: Row; label: string; until:
   const zone = row.when.tz && row.when.tz !== trip.tz ? timeLabel(row.when, trip)?.replace(/^[\d:]+ [AP]M /, "") : null;
   const hasDriver = row.part === "start" && drivable(item);
   return (
-    <section aria-label={label} className="overflow-hidden rounded-3xl bg-ticket text-on-ticket shadow-lift">
-      <button type="button" onClick={onOpen} className="flex w-full flex-col gap-1 px-5 pt-4 pb-5 text-left">
+    <section aria-label={label} className="border-l-2 border-accent bg-ticket text-on-ticket">
+      <button type="button" onClick={onOpen} className="flex w-full flex-col gap-1 px-5 pt-4 pb-5 text-left hover:underline hover:underline-offset-4">
         <span className="flex items-baseline justify-between gap-3 text-base font-bold">
           <span>{label}</span>
           {until && <span className="tnum font-semibold">{until}</span>}
         </span>
-        <time className="tnum text-4xl leading-none font-bold sm:text-5xl">{row.when.time ? formatTime(row.when.time) : "Anytime"}</time>
-        {zone && <span className="text-sm font-semibold">{zone}</span>}
-        <span className="mt-2 text-xl leading-snug font-bold">{rowTitle(row)}</span>
-        {place && <span className="text-base">{place}</span>}
+        <time className="display-heading tnum text-4xl leading-none sm:text-5xl">{row.when.time ? formatTime(row.when.time) : "Anytime"}</time>
+        {zone && <span className="text-base">{zone}</span>}
+        <span className="mt-2 text-xl leading-snug font-bold wrap-anywhere">{rowTitle(row)}</span>
+        {place && <span className="text-base wrap-anywhere">{place}</span>}
       </button>
       {(dir || c?.phone || c?.whatsapp || item.booking?.confirmation || hasDriver) && (
-        <div className="perforation mx-5 flex flex-wrap gap-2 pt-4 pb-5">
+        <div className="mx-5 flex flex-wrap gap-2 border-t border-line py-4">
           {dir && (
             <ActionChip icon="directions" href={dir} tone="ticket">
               Directions

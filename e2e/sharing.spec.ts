@@ -9,13 +9,22 @@ test("home logo and new trip work at phone, tablet and desktop widths", async ({
   await page.waitForURL(/\/t\/guatemala$/);
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: width <= 390 ? "dark" : "light" });
     await page.goto("/t/guatemala/plan");
     await expect(page.getByRole("link", { name: "Voyroo home", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Share trip", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const stop = page.locator(".itinerary-list button[data-scheduled]").filter({ has: page.locator("time") }).first();
+    const time = await stop.locator("time").boundingBox();
+    const description = await stop.locator(".itinerary-stop-info").boundingBox();
+    expect(time).not.toBeNull();
+    expect(description).not.toBeNull();
+    if (width <= 390) expect(time!.y).toBeLessThan(description!.y);
+    if (width === 1440) expect(time!.x).toBeLessThan(description!.x);
     if (width === 390 || width === 1440) await page.screenshot({ path: testInfo.outputPath(`navigation-${width}.png`) });
     await page.getByRole("link", { name: "Voyroo home", exact: true }).click();
     await expect(page).toHaveURL(/\/\?all=1$/);
+    if (width === 390 || width === 1440) await page.screenshot({ path: testInfo.outputPath(`workspace-${width}.png`) });
     if (width < 768) {
       // Phones start a new trip from the home page, one tap from any trip.
       await expect(page.getByRole("textbox", { name: "Tell the planner about your trip" })).toBeVisible();
@@ -74,9 +83,27 @@ test("share a view-only itinerary without sign-up, then revoke it", async ({ pag
     // A stay's or a tour's phone is there to tap (the flight's isn't a business's).
     expect(html).toContain('href="tel:+50255550199"');
     await expect(viewer.getByText(/Shared travel guide/)).toBeVisible();
-    await expect(viewer.getByRole("heading", { level: 1 })).toBeVisible();
+    const coverTitle = viewer.getByRole("heading", { level: 1 });
+    await expect(coverTitle).toBeVisible();
     await expect(viewer.getByRole("button", { name: "Print itinerary", exact: true })).toBeVisible();
+    const coverPhoto = viewer.getByRole("region", { name: await coverTitle.innerText(), exact: true }).locator("img");
+    expect((await coverPhoto.boundingBox())!.y).toBeLessThan((await coverTitle.boundingBox())!.y);
     await viewer.screenshot({ path: testInfo.outputPath("presentation-mobile.png") });
+    const highlights = viewer.getByRole("region", { name: "Trip highlights", exact: true });
+    const cards = highlights.getByRole("link");
+    await expect(cards).toHaveCount(2);
+    const rail = highlights.locator("ul");
+    expect(await rail.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    const featurePhoto = cards.first().locator("img");
+    await expect(featurePhoto).toHaveAttribute("src", /&trip=guatemala&token=[a-f0-9]{64}$/);
+    await highlights.evaluate((section) => section.scrollIntoView());
+    await expect.poll(() => featurePhoto.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await viewer.screenshot({ path: testInfo.outputPath("highlights-mobile.png") });
+    const target = await cards.first().getAttribute("href");
+    expect(target).toMatch(/^#item-/);
+    await cards.first().click();
+    await expect(viewer.locator(target!)).toBeInViewport();
+    await expect(viewer).toHaveURL(url + target);
     const longPlace = "Seattle–Tacoma International Airport, International Arrivals and Departures, South Terminal";
     const changed = await page.request.post("/api/t/guatemala/ops", { data: { confirmed: true, ops: [
       { op: "trip.update", set: { name: "Updated shared journey" } },
@@ -107,6 +134,9 @@ test("share a view-only itinerary without sign-up, then revoke it", async ({ pag
       expect(await viewer.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     }
     expect((await time.boundingBox())!.x).toBeLessThan((await title.boundingBox())!.x);
+    expect(await rail.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect((await cards.nth(1).boundingBox())!.x).toBeGreaterThan((await cards.first().boundingBox())!.x);
+    await viewer.locator("#main").evaluate((section) => section.scrollIntoView());
     await viewer.screenshot({ path: testInfo.outputPath("presentation-desktop.png") });
     await viewer.locator("#days").evaluate((section) => section.scrollIntoView());
     await viewer.screenshot({ path: testInfo.outputPath("day-by-day-desktop.png") });
