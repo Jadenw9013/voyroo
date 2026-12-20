@@ -166,8 +166,8 @@ export function VoiceInput({ tripId, online, disabled, onTranscript, onBusyChang
 
   return <>
     <button type="button" aria-label="Record voice" title="Record voice" disabled={!online || disabled || busy} onClick={() => void start()}
-      className="flex size-11 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-sunken disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-2">
-      <Icon name="mic" /><span className="hidden text-sm sm:inline">Voice</span>
+      className="flex size-11 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent hover:bg-sunken disabled:opacity-50 min-[360px]:w-auto min-[360px]:gap-1 min-[360px]:px-2">
+      <Icon name="mic" /><span className="hidden text-sm font-semibold min-[360px]:inline">Voice</span>
     </button>
     <span className="sr-only" aria-live="polite" aria-atomic="true">{notice === successNotice ? successNotice : ""}</span>
     {(busy || (notice && notice !== successNotice)) && <div className="order-last flex min-w-0 basis-full flex-col gap-2 rounded-xl border border-line bg-surface p-3">

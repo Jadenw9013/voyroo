@@ -2,31 +2,21 @@
 
 import { useSyncExternalStore } from "react";
 
-// The clock, to the minute: one ticker for the page.
-
-let minute = 0;
 const readMinute = () => Math.floor(Date.now() / 60_000) * 60_000;
 
 function subscribeClock(cb: () => void) {
-  const update = () => {
-    const m = readMinute();
-    if (m !== minute) {
-      minute = m;
-      cb();
-    }
-  };
-  update();
-  const id = setInterval(update, 15_000);
-  document.addEventListener("visibilitychange", update);
+  // Each subscriber must see the rollover, including when a sleeping tab wakes.
+  const id = setInterval(cb, 15_000);
+  document.addEventListener("visibilitychange", cb);
   return () => {
     clearInterval(id);
-    document.removeEventListener("visibilitychange", update);
+    document.removeEventListener("visibilitychange", cb);
   };
 }
 
 /** Now, rounded to the minute. The server's time while hydrating, so the first render matches. */
 export function useClock(serverNow: number): number {
-  return useSyncExternalStore(subscribeClock, () => minute || (minute = readMinute()), () => serverNow);
+  return useSyncExternalStore(subscribeClock, readMinute, () => serverNow);
 }
 
 function subscribeOnline(cb: () => void) {

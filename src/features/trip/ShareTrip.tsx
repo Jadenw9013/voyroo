@@ -2,21 +2,28 @@
 
 import { useEffect, useState } from "react";
 import { useTrip } from "@/client/store";
+import { useClock } from "@/client/hooks";
+import { phase } from "@/domain/derive";
 import { formatDay, formatTime } from "@/domain/time";
 import { Icon } from "@/ui/Icon";
 import { Sheet } from "@/ui/Sheet";
 import { btn, field, label } from "@/ui/kit";
 import { TripPasscode } from "./TripPasscode";
+import { presentation } from "../share/presentation";
+import { Presentation } from "../share/TripSlideshow";
 
 /** Share the live workspace or a readable copy for the group chat. */
 export function ShareTrip({ onClose }: { onClose: () => void }) {
-  const { trip, tripId } = useTrip();
+  const { trip, tripId, syncedAt } = useTrip();
+  const now = useClock(syncedAt);
+  const [previewing, setPreviewing] = useState(false);
   const [status, setStatus] = useState("");
   const [manual, setManual] = useState("");
   const [viewPath, setViewPath] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [slideFeedback, setSlideFeedback] = useState(false);
   useEffect(() => {
     const abort = new AbortController();
     fetch(`/api/t/${tripId}/preview`, { cache: "no-store", signal: abort.signal }).then(async (response) => {
@@ -42,31 +49,63 @@ export function ShareTrip({ onClose }: { onClose: () => void }) {
   const itinerary = lines.join("\n");
   const invitation = `Join our ${trip.name} trip on Voyroo:\n${invite}\nAsk me for the trip passcode.`;
 
-  async function copy(text: string, message: string) {
+  async function copy(text: string, message: string, slideshow = false) {
+    setSlideFeedback(slideshow);
     setStatus(""); setManual("");
     try { await navigator.clipboard.writeText(text); setStatus(message); }
     catch { setManual(text); setStatus("Select and copy the text below."); }
   }
   async function share() {
+    setSlideFeedback(false);
     setStatus(""); setManual("");
     if (!navigator.share) { await copy(invitation, "Invite copied. Paste it into your group chat."); return; }
     try { await navigator.share({ title: trip.name, text: invitation }); setStatus("Invite shared."); }
     catch (error) { if (!(error instanceof Error && error.name === "AbortError")) await copy(invitation, "Invite copied. Paste it into your group chat."); }
   }
-  async function updatePreview(method: "POST" | "DELETE") {
+  async function updatePreview(method: "POST" | "DELETE", slideshow = false) {
+    setSlideFeedback(slideshow);
     setBusy(true); setError(""); setStatus(""); setManual("");
     try {
       const response = await fetch(`/api/t/${tripId}/preview`, { method });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Couldn't update the viewing link.");
       setViewPath(data.path);
-      if (method === "POST") await copy(`${window.location.origin}${data.path}`, "Viewing link copied. Anyone with it can open the itinerary.");
-      else setStatus("Viewing link disabled. The old link no longer opens the trip.");
+      if (method === "DELETE") setStatus("The viewing link and slideshow are now off.");
+      else if (slideshow) await copy(`${window.location.origin}${data.path}#slideshow`, "Slideshow link copied. Paste it into your group chat.", true);
+      else await copy(`${window.location.origin}${data.path}`, "Viewing link copied. Anyone with it can open the itinerary.");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Couldn't update the viewing link."); }
     finally { setBusy(false); }
   }
 
-  return <Sheet open onClose={onClose} title="Share trip" aboveContent={<TripPasscode />}>
+  const feedback = <>
+    {status && <p role="status" className="mt-4 text-sm font-semibold text-accent">{status}</p>}
+    {manual && <textarea aria-label="Text to copy" className={`${field} mt-3 min-h-28`} readOnly value={manual} onFocus={(event) => event.currentTarget.select()} />}
+  </>;
+  return <>
+    <Sheet open onClose={onClose} title="Share trip" aboveContent={<TripPasscode />}>
+    <section className="mb-4 border-b border-line pb-4">
+      <h3 className="display-heading text-2xl leading-tight">{phase(trip, now) === "after" ? "Relive the trip" : "Pitch the trip"}</h3>
+      <p className="my-2 text-base text-muted">Share the highlights as a photo slideshow. Anyone with the link can also read the itinerary.</p>
+      <div className="flex flex-wrap gap-2">
+        {viewPath ? (
+          <>
+            <button type="button" disabled={busy} className={`${btn.primary} flex-1`} onClick={() => void copy(`${window.location.origin}${viewPath}#slideshow`, "Slideshow link copied. Paste it into your group chat.", true)}>
+              <Icon name="copy" />Copy slideshow<span className="sr-only"> link</span>
+            </button>
+            <a href={`${viewPath}#slideshow`} target="_blank" rel="noreferrer" className={btn.secondary}>Preview<span className="sr-only"> slideshow</span><Icon name="external" className="size-4" /></a>
+          </>
+        ) : (
+          <>
+            <button type="button" disabled={loading || busy} className={`${btn.primary} grow`} onClick={() => void updatePreview("POST", true)}>
+              <Icon name="image" />{busy && slideFeedback ? "Creating slides…" : "Create slideshow link"}
+            </button>
+            <button type="button" className={btn.secondary} onClick={() => setPreviewing(true)} aria-haspopup="dialog" aria-label="Preview slideshow privately">Preview</button>
+          </>
+        )}
+      </div>
+      {slideFeedback && feedback}
+      {slideFeedback && error && <p role="alert" className="mt-3 text-sm">{error}</p>}
+    </section>
     <section className="pb-4">
       <h3 className="display-heading text-2xl leading-tight">Plan together</h3>
       <p className="my-2 text-base text-muted">Everyone joins the same trip and sees the latest changes. Send your trip passcode separately. Once they join with Google, the trip stays in their account.</p>
@@ -77,16 +116,17 @@ export function ShareTrip({ onClose }: { onClose: () => void }) {
       </div>
     </section>
     <section className="border-t border-line py-4">
-      <h3 className="display-heading text-2xl leading-tight">Just let them view</h3><p className="my-2 text-base text-muted">A presentation of your itinerary. Anyone with this link can open it immediately, with no sign-up or passcode. They can’t edit. Private notes and reservation confirmations stay out of this view.</p>
+      <h3 className="display-heading text-2xl leading-tight">Share the guide</h3><p className="my-2 text-base text-muted">Anyone with the link can see the itinerary without signing in. Notes and confirmations stay private. Turning off the link also disables the slideshow.</p>
       {viewPath && <label className={label}>Viewing link<input readOnly value={`${window.location.origin}${viewPath}`} onFocus={(event) => event.currentTarget.select()} className={`${field} mt-1`} /></label>}
       <div className="mt-3 flex flex-wrap gap-2">{viewPath ? <><button type="button" disabled={busy} className={btn.primary} onClick={() => void copy(`${window.location.origin}${viewPath}`, "Viewing link copied. Ready to share.")}><Icon name="copy" />Copy viewing link</button><a href={viewPath} target="_blank" rel="noreferrer" className={btn.secondary}>Open preview<Icon name="external" /></a><button type="button" disabled={busy} className={btn.quiet} onClick={() => void updatePreview("DELETE")}>{busy ? "Turning off…" : "Turn off viewing link"}</button></> : <button type="button" disabled={loading || busy} className={btn.primary} onClick={() => void updatePreview("POST")}><Icon name="share" />{loading ? "Loading…" : busy ? "Creating link…" : "Create viewing link"}</button>}</div>
-      {error && <p role="alert" className="mt-3 text-sm">{error}</p>}
+      {!slideFeedback && error && <p role="alert" className="mt-3 text-sm">{error}</p>}
     </section>
     <section className="border-t border-line pt-4">
       <h3 className="display-heading text-2xl leading-tight">Send the itinerary</h3><p className="my-2 text-base text-muted">Copy the current plan with dates, times, places and booking status into a message or email.</p>
       <button type="button" className={btn.secondary} onClick={() => void copy(itinerary, "Itinerary copied. Ready to send to your travel group.")}><Icon name="plan" />Copy itinerary</button>
     </section>
-    {status && <p role="status" className="mt-4 text-sm font-semibold text-accent">{status}</p>}
-    {manual && <textarea aria-label="Text to copy" className={`${field} mt-3 min-h-40`} readOnly value={manual} onFocus={(event) => event.currentTarget.select()} />}
-  </Sheet>;
+    {!slideFeedback && feedback}
+    </Sheet>
+    {previewing && <Presentation slides={presentation(trip, now)} onDone={() => setPreviewing(false)} />}
+  </>;
 }

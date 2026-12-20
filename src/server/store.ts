@@ -24,6 +24,7 @@ export interface TripSummary {
   name: string;
   startDate: string;
   endDate: string;
+  tz?: string; // Older entries in the trip index predate this field.
   cover?: string;
 }
 
@@ -91,7 +92,7 @@ export type ApplyResult =
 
 const parse = <T>(raw: unknown): T => (typeof raw === "string" ? JSON.parse(raw) : raw) as T;
 
-const summaryOf = (t: Trip): TripSummary => ({ id: t.id, name: t.name, startDate: t.startDate, endDate: t.endDate, ...(t.cover ? { cover: t.cover } : {}) });
+const summaryOf = (t: Trip): TripSummary => ({ id: t.id, name: t.name, startDate: t.startDate, endDate: t.endDate, tz: t.tz, ...(t.cover ? { cover: t.cover } : {}) });
 
 /** Diff the distinct references so a shared photo stays saved until the last expense releases it. */
 function receiptChanges(before: Trip, after: Trip): CasOptions["receipts"] {
@@ -159,7 +160,7 @@ export class TripStore {
       if (written) {
         const before = state.trip;
         const t = prepared.trip;
-        if (t.name !== before.name || t.startDate !== before.startDate || t.endDate !== before.endDate || t.cover !== before.cover) {
+        if (t.name !== before.name || t.startDate !== before.startDate || t.endDate !== before.endDate || t.tz !== before.tz || t.cover !== before.cover) {
           await this.db.putIndex(id, JSON.stringify(summaryOf(t)));
         }
         return { ok: true, state: { trip: t, version: prepared.entry.version }, entry: prepared.entry };

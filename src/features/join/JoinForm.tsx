@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Icon } from "@/ui/Icon";
 import { btn, field, label } from "@/ui/kit";
 import { AccountPanel } from "../account/AccountPanel";
 import { Brand } from "@/ui/Brand";
+
+const subscribeHydration = () => () => {};
 
 /**
  * One step in: your first name and the trip's passcode. An invite link can
@@ -26,19 +28,19 @@ export function JoinForm({
   hasAccount?: boolean;
   googleConfigured?: boolean;
 }) {
-  const [name, setName] = useState(initialName);
-  const [pass, setPass] = useState("");
+  const name = useRef<HTMLInputElement>(null);
+  const pass = useRef<HTMLInputElement>(null);
+  const ready = useSyncExternalStore(subscribeHydration, () => true, () => false);
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const code = new URLSearchParams(window.location.hash.slice(1)).get("code");
-    // Read once from the link the person opened; nothing to sync afterwards.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (code) setPass(code);
+    // Keep names and passcodes entered by the traveler or autofill before hydration.
+    if (code && pass.current && !pass.current.value) pass.current.value = code;
     try {
       const last = localStorage.getItem("trip-name");
-      if (last && !initialName) setName(last);
+      if (last && !initialName && name.current && !name.current.value) name.current.value = last;
     } catch {
       // Not remembered on this phone.
     }
@@ -46,10 +48,11 @@ export function JoinForm({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (!name.current || !pass.current || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/t/${tripId}/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: name.trim(), passcode: pass }) });
+      const res = await fetch(`/api/t/${tripId}/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: name.current.value.trim(), passcode: pass.current.value }) });
       const body = await res.json();
       if (!res.ok) {
         setError({ field: body.field, message: body.error });
@@ -85,8 +88,8 @@ export function JoinForm({
           <label className={label}>
             Your first name
             <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
+              ref={name}
+              defaultValue={initialName}
               autoComplete="given-name"
               maxLength={30}
               required
@@ -105,8 +108,7 @@ export function JoinForm({
             {hasPasscode ? "Passcode" : "New passcode for the trip"}
             <input
               type="password"
-              value={pass}
-              onChange={(e) => setPass(e.target.value)}
+              ref={pass}
               autoComplete={hasPasscode ? "current-password" : "new-password"}
               minLength={4}
               required
@@ -119,7 +121,7 @@ export function JoinForm({
               {error.message}
             </p>
           )}
-          <button type="submit" disabled={busy} className={`${btn.primary} min-h-12 text-lg`}>
+          <button type="submit" disabled={!ready || busy} className={`${btn.primary} min-h-12 text-lg`}>
             {busy ? "Joining…" : hasPasscode ? "Join the trip" : "Set passcode and join"}
           </button>
         </form>
