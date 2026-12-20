@@ -10,12 +10,12 @@ export function TripPasscode() {
   const { passcodeAccess } = useTrip();
   const heading = useId();
   return (
-    <section aria-labelledby={heading} className="rounded-2xl border border-line bg-accent-soft p-4">
-      <h3 id={heading} className="flex items-center gap-2 text-lg font-bold">
+    <section aria-labelledby={heading} className="border-l-2 border-accent bg-accent-soft p-4">
+      <h3 id={heading} className="display-heading flex items-center gap-2 text-2xl leading-tight">
         <Icon name="lock" className="size-5 shrink-0 text-accent" />
         Trip passcode
       </h3>
-      <p className="mt-1 text-sm text-ink">
+      <p className="mt-1 text-base text-ink">
         {passcodeAccess === "owner"
           ? "Copy the passcode to send to new members."
           : passcodeAccess === "current-passcode"

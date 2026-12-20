@@ -70,10 +70,10 @@ export function JoinForm({
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-4 py-10">
-      <div className="flex flex-col gap-6 rounded-3xl border border-line bg-surface p-6 shadow-lift sm:p-8">
+      <div className="flex flex-col gap-6 border-y border-line-strong bg-surface p-6 sm:p-8">
         <Brand />
         <div className="flex flex-col gap-2">
-          <h1 className="text-3xl font-bold">{tripName}</h1>
+          <h1 className="display-heading text-4xl leading-tight wrap-anywhere sm:text-5xl">{tripName}</h1>
           <p className="text-base text-muted">
             {hasPasscode
               ? "Enter your first name and the passcode the group shared with you."

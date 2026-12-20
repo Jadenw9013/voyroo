@@ -4,11 +4,22 @@ import { useEffect, useState } from "react";
 import { useTrip } from "@/client/store";
 import { btn, field, label } from "@/ui/kit";
 import { Sheet } from "@/ui/Sheet";
+import { BookingAction } from "./BookingAction";
 
-export function BookingImport() {
+export function BookingImport({ showDetails = false }: { showDetails?: boolean }) {
   const [open, setOpen] = useState(false);
-  return <><button type="button" onClick={() => setOpen(true)} className={`${btn.secondary} self-start`}>Import booking email</button>
-    {open && <Sheet open onClose={() => setOpen(false)} title="Booking emails"><BookingImportBody /></Sheet>}</>;
+  const title = "Import booking email";
+  const show = () => setOpen(true);
+  return (
+    <>
+      {showDetails ? (
+        <BookingAction icon="mail" title={title} description="Paste a confirmation email to add its booking details to your itinerary." onClick={show} />
+      ) : (
+        <button type="button" onClick={show} className={`${btn.secondary} self-start`}>{title}</button>
+      )}
+      {open && <Sheet open onClose={() => setOpen(false)} title="Booking emails"><BookingImportBody /></Sheet>}
+    </>
+  );
 }
 
 function BookingImportBody() {

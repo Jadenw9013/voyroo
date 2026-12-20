@@ -57,7 +57,7 @@ export function Expenses({ go }: { go: (v: View) => void }) {
       <TodoNav current="expenses" go={go} />
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="sr-only">Expenses</h1>
+          <h1 className="display-heading text-4xl leading-tight sm:text-5xl">Expenses</h1>
           <p className="text-base text-muted">Split bills, track balances and record repayments.</p>
         </div>
         <button type="button" onClick={() => setEditing({})} className={btn.primary}>

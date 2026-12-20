@@ -69,18 +69,13 @@ function TightLine({ info, className = "" }: { info: LegInfo; className?: string
   );
 }
 
-/**
- * The drive between two stops, on the day's rail: the car (or walker) sits on
- * the rail between the two pictures, the words in the text column. An <li>,
- * to sit in the day's list (see railList in src/ui/StopMedia.tsx).
- */
-export function LegRow({ shown, layout = "rail" }: { shown?: Shown; layout?: "rail" | "guide" }) {
+/** The drive or walk between two stops in the day's list. */
+export function LegRow({ shown }: { shown?: Shown }) {
   if (!shown) return null;
   const { leg, info } = shown;
-  const guide = layout === "guide";
   return (
-    <li className={`relative flex flex-col justify-center text-muted ${guide ? "min-h-12 bg-sunken py-2 pr-3 pl-16 text-base wrap-anywhere sm:pr-5" : "min-h-10 py-1 pr-2 pl-40 text-sm"}`}>
-      <span aria-hidden="true" className={`absolute top-1/2 flex size-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-canvas text-ink ${guide ? "left-9" : "left-30"}`}>
+    <li className="relative flex min-h-12 flex-col justify-center bg-sunken py-2 pr-3 pl-13 text-base wrap-anywhere text-muted sm:pr-5">
+      <span aria-hidden="true" className="absolute top-1/2 left-2.5 flex size-7 -translate-y-1/2 items-center justify-center rounded-sm border border-line bg-canvas text-ink">
         <Icon name={info.mode === "walk" ? "walk" : "car"} className="size-4" />
       </span>
       <span>

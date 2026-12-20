@@ -31,7 +31,7 @@ export function rowTitle(row: Row): string {
   return verb ? `${verb}: ${row.item.title}` : row.item.title;
 }
 
-/** Status pills after a title: booked, to book, maybe; and how many posts, links and comments it has. */
+/** Booking status and the number of posts, links and comments. */
 export function Marks({ item }: { item: Item }) {
   const links = (item.links ?? []).filter((l) => !isPost(l.kind)).length;
   const posts = (item.links ?? []).length - links;
@@ -39,9 +39,9 @@ export function Marks({ item }: { item: Item }) {
   if (!item.booking && !item.maybe && !links && !posts && !comments) return null;
   return (
     <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-      {item.booking?.state === "booked" && <StatusPill status="booked" />}
-      {item.booking?.state === "todo" && <StatusPill status="todo" />}
-      {item.maybe && <StatusPill status="maybe" />}
+      {item.booking?.state === "booked" && <StatusPill status="booked" plain />}
+      {item.booking?.state === "todo" && <StatusPill status="todo" plain />}
+      {item.maybe && <StatusPill status="maybe" plain />}
       {posts > 0 && (
         <span className="inline-flex items-center gap-1 text-sm text-muted">
           <Icon name="image" className="size-4" />
@@ -68,9 +68,8 @@ export function Marks({ item }: { item: Item }) {
 }
 
 /**
- * One line in a day or a list, read like a departure board: the time in its
- * own column, the place's picture (or the kind's tile), the title, where, and
- * its status. The whole row opens the item; deleting lives on the item's page,
+ * One line in a day or a list, with the time above the title in narrow columns.
+ * The whole row opens the item; deleting lives on the item's page,
  * away from the thumb's path. `footer` sits under it, outside the tap target.
  */
 export function ItemRow({ row, item, onOpen, footer }: { row?: Row; item: Item; onOpen: () => void; footer?: ReactNode }) {
@@ -84,36 +83,34 @@ export function ItemRow({ row, item, onOpen, footer }: { row?: Row; item: Item; 
   const src = ending || !PICTURED.has(item.kind) ? null : itemPhotoUrl(item, trip);
 
   return (
-    <li className={`relative ${justChanged.has(item.id) ? "just-changed rounded-xl" : ""}`}>
-      <button type="button" onClick={onOpen} className="flex min-h-14 w-full items-start gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-sunken">
+    <li className={`relative ${justChanged.has(item.id) ? "just-changed" : ""}`}>
+      <button type="button" onClick={onOpen} data-scheduled={row ? "" : undefined} className="itinerary-stop min-h-16 w-full py-3.5 text-left hover:bg-sunken focus-visible:-outline-offset-3 sm:px-2 sm:py-4">
         {row && (
-          <span className="w-18 shrink-0 pt-1.5 text-sm leading-snug">
-            {when?.time ? <time className="block font-bold whitespace-nowrap text-ink">{formatTime(when.time)}</time> : <span className="block text-muted">Anytime</span>}
-            {zone && <span className="block text-muted">{zone}</span>}
+          <span className="itinerary-stop-time flex min-w-0 flex-wrap items-baseline gap-x-2 text-lg leading-tight">
+            {when?.time ? <time dateTime={when.time} className="font-semibold whitespace-nowrap text-ink">{formatTime(when.time)}</time> : <span className="font-semibold text-muted">Anytime</span>}
+            {zone && <span className="text-base leading-snug wrap-anywhere text-muted">{zone}</span>}
           </span>
         )}
-        <StopMedia kind={item.kind} src={src} dim={ending} />
-        <span className="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
-          <span className={`text-base leading-snug font-semibold ${ending ? "text-muted" : ""}`}>{title}</span>
-          {place && !ending && <span className="truncate text-sm text-muted">{place}</span>}
+        <span className="itinerary-stop-media"><StopMedia kind={item.kind} src={src} /></span>
+        <span className="itinerary-stop-info flex min-w-0 flex-col items-start gap-1 wrap-anywhere">
+          <span className="text-lg leading-snug font-bold sm:text-xl">{title}</span>
+          {place && !ending && <span className="text-base leading-snug text-muted">{place}</span>}
           {!ending && <Marks item={item} />}
         </span>
+        <Icon name="chevronRight" className="itinerary-stop-toggle size-5 text-muted" />
       </button>
       {footer}
     </li>
   );
 }
 
-/** The last stop on a day's rail: a dashed circle to add the next thing, quieter than the stops themselves. */
+/** The last row in each day adds another stop. */
 export function AddStop({ label, onAdd }: { label: string; onAdd: () => void }) {
   return (
     <li>
-      <button type="button" onClick={onAdd} className="flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left text-sm font-semibold text-muted hover:bg-sunken hover:text-ink">
-        <span aria-hidden="true" className="w-18 shrink-0" />
-        <span className="flex w-14 shrink-0 justify-center">
-          <span className="relative flex size-8 items-center justify-center rounded-full border-2 border-dashed border-line-strong bg-canvas">
-            <Icon name="plus" className="size-4" />
-          </span>
+      <button type="button" onClick={onAdd} className="flex min-h-12 w-full items-center gap-3 px-2 text-left text-base font-semibold text-accent hover:bg-sunken">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-sm border border-line-strong">
+          <Icon name="plus" className="size-4" />
         </span>
         {label}
       </button>

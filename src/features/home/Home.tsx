@@ -21,7 +21,7 @@ export function Home({ trips, original, create = false, initialName = "", accoun
   const composer = useRef<HTMLDivElement>(null);
   return <div className="home-workspace">
     <header className="workspace-header">
-      <Brand tagline />
+      <Brand />
       <nav aria-label="Workspace" className="flex items-center gap-2 sm:gap-6">
         <a href="#your-trips" className="workspace-nav hidden sm:flex">Your trips</a>
         <button type="button" className="workspace-nav" onClick={() => { composer.current?.scrollIntoView({ behavior: "smooth", block: "start" }); composer.current?.querySelector("textarea")?.focus(); }}>New trip</button>
@@ -32,51 +32,50 @@ export function Home({ trips, original, create = false, initialName = "", accoun
       {trips.length > 0 && !create && (
         <section aria-label="Mobile quick trips" className="mb-5 flex flex-col gap-2.5 sm:hidden">
           <div className="flex items-center justify-between px-0.5">
-            <h2 className="text-lg font-extrabold tracking-tight">My Trips</h2>
-            <a href="#your-trips" className="text-xs font-bold text-accent">
-              See All ({trips.length})
+            <h2 className="display-heading text-2xl">My Trips</h2>
+            <a href="#your-trips" className="inline-flex min-h-11 items-center text-base font-semibold text-accent underline underline-offset-4">
+              See all ({trips.length})
             </a>
           </div>
           <ul className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1">
-            {trips.map((trip) => {
-              const coverSrc = tripCoverUrl({ id: trip.id, name: trip.name, destination: trip.name, cover: trip.cover });
-              return (
-                <li key={`mob-${trip.id}`} className="w-64 shrink-0 snap-start">
-                  <Link
-                    href={`/t/${trip.id}/plan`}
-                    className="group relative block h-38 w-full overflow-hidden rounded-3xl border border-line bg-[#0f1322] p-4 shadow-lift"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={coverSrc}
-                      alt=""
-                      loading="lazy"
-                      className="absolute inset-0 size-full object-cover object-center opacity-75 transition-transform duration-300 group-hover:scale-105"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0b0d17] via-[#0b0d17]/45 to-transparent" />
-                    <div className="relative z-10 flex h-full flex-col justify-end">
-                      <h3 className="truncate text-lg leading-tight font-extrabold text-white">{trip.name}</h3>
-                      <p className="mt-0.5 text-xs font-medium text-[#cbd5f5]">
-                        {formatRange(trip.startDate, trip.endDate)}, {trip.startDate.slice(0, 4)}
-                      </p>
-                    </div>
-                  </Link>
-                </li>
-              );
-            })}
+            {trips.map((trip) => <li key={trip.id} className="w-56 shrink-0 snap-start"><TripCard trip={trip} /></li>)}
           </ul>
         </section>
       )}
       <div ref={composer} className="scroll-mt-8">
-        <div className="workspace-intro"><p className="welcome-line">{account ? `Your travel space, ${initialName || account.name}.` : "Less logistics. More looking forward."}</p><h1>{create ? "Let's make a trip happen." : "Good trips start with a conversation."}</h1><p>Tell us what you have in mind. We’ll work out the details together.</p></div>
+        <div className="workspace-intro">
+          <div>
+            {account && <p className="welcome-line">{`Your travel space, ${initialName || account.name}.`}</p>}
+            <h1 className="display-heading">{create ? "Plan a new trip" : "Plan your next trip"}</h1>
+            <p className="workspace-intro-copy">Tell Voyroo where you’re going or paste an itinerary to get started.</p>
+          </div>
+          <div className="workspace-cover cover-photo">
+            <Image src="/flight-sunset-wing.jpg" alt="An airplane wing above the clouds at sunset" fill priority sizes="(max-width: 760px) 100vw, 600px" className="object-cover" />
+          </div>
+        </div>
         <NewTripPlanner account={account} initialName={initialName} initialSnapshot={initialSnapshot} />
       </div>
       <section id="your-trips" aria-labelledby="your-trips-title" className="your-trips-section">
         <div className="flex items-end justify-between gap-3"><div><h2 id="your-trips-title">Your trips</h2><p className="text-muted">{account ? "Your plans, together in one place. Pick up where you left off." : "Trips you’ve joined on this browser."}</p></div><span className="trip-count">{trips.length} {trips.length === 1 ? "trip" : "trips"}</span></div>
-        {trips.length ? <ul className="trip-library">{trips.map((trip) => { const coverSrc = tripCoverUrl({ id: trip.id, name: trip.name, destination: trip.name, cover: trip.cover }); return <li key={trip.id}><Link href={`/t/${trip.id}/plan`} className="library-trip"><div className="library-trip-image"><Image src={coverSrc} alt="" fill sizes="(max-width: 640px) 100vw, 350px" unoptimized={coverSrc.startsWith("http") || coverSrc.startsWith("/api/")} className="size-full object-cover object-center" /><span className="library-open"><Icon name="chevronRight" /></span></div><div className="library-trip-copy"><h3>{trip.name}</h3><p><Icon name="today" className="size-4" />{formatRange(trip.startDate, trip.endDate)}, {trip.startDate.slice(0, 4)}</p></div></Link></li>; })}</ul> : <div className="library-empty"><Icon name="suitcase" className="size-6" /><p>Your next trip belongs here.<span>Start a conversation above and save the plan when it feels right.</span></p></div>}
+        {trips.length ? <ul className="trip-library">{trips.map((trip) => <li key={trip.id}><TripCard trip={trip} /></li>)}</ul> : <p className="library-empty">Trips you join or save appear here.</p>}
         {original && <Link href={`/t/${original.id}/join`} className="existing-invite"><Icon name="users" className="size-4" /><span>Joining the {original.name} trip?</span><span className="font-semibold">Open invitation</span><Icon name="chevronRight" className="size-4" /></Link>}
       </section>
-      <footer className="workspace-footer"><span>Voyroo. Made for the journey.</span><span>Plan together. Keep everything close.</span></footer>
     </main>
   </div>;
+}
+
+function TripCard({ trip }: { trip: Summary }) {
+  const coverSrc = tripCoverUrl({ id: trip.id, name: trip.name, destination: trip.name, cover: trip.cover });
+  return (
+    <Link href={`/t/${trip.id}/plan`} className="library-trip">
+      <div className="library-trip-image cover-photo">
+        <Image src={coverSrc} alt="" fill sizes="(max-width: 640px) 100vw, 350px" unoptimized={coverSrc.startsWith("http") || coverSrc.startsWith("/api/")} className="object-cover" />
+      </div>
+      <div className="library-trip-copy">
+        <h3 className="display-heading">{trip.name}</h3>
+        <p>{formatRange(trip.startDate, trip.endDate)}, {trip.startDate.slice(0, 4)}</p>
+      </div>
+      <Icon name="chevronRight" className="size-5 shrink-0 text-muted" />
+    </Link>
+  );
 }

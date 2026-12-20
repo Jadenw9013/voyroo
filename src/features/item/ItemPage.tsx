@@ -79,14 +79,14 @@ export function ItemPage({ itemId, back, go }: { itemId: string; back: () => voi
 
       <header className="flex flex-col gap-3">
         {coverUrl && (
-          <div className="cover-photo h-48 overflow-hidden rounded-2xl bg-sunken">
+          <div className="cover-photo aspect-[3/1] max-h-72 overflow-hidden bg-sunken">
             {/* eslint-disable-next-line @next/next/no-img-element -- through our own route; not worth the image optimizer */}
             <img src={coverUrl} alt="" loading="lazy" className="size-full object-cover" />
           </div>
         )}
         <button type="button" onClick={() => setEdit("title")} className="group flex items-start gap-3 text-left">
           <KindChip kind={item.kind} size="lg" />
-          <h1 className="min-w-0 pt-1 text-2xl leading-tight font-bold">
+          <h1 className="display-heading min-w-0 text-3xl leading-tight wrap-anywhere sm:text-4xl">
             {item.title}
             <Icon name="pencil" className="ml-2 inline size-4 align-baseline text-muted" />
             <span className="sr-only">, edit the name</span>

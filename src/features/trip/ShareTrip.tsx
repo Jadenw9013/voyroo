@@ -67,23 +67,23 @@ export function ShareTrip({ onClose }: { onClose: () => void }) {
   }
 
   return <Sheet open onClose={onClose} title="Share trip" aboveContent={<TripPasscode />}>
-    <section className="mt-3 rounded-2xl border border-line p-4">
-      <h3 className="font-bold">Plan together</h3>
-      <p className="my-2 text-sm text-muted">Everyone joins the same trip and sees the latest changes. Send your trip passcode separately. Once they join with Google, the trip stays in their account.</p>
+    <section className="pb-4">
+      <h3 className="display-heading text-2xl leading-tight">Plan together</h3>
+      <p className="my-2 text-base text-muted">Everyone joins the same trip and sees the latest changes. Send your trip passcode separately. Once they join with Google, the trip stays in their account.</p>
       <label className={label}>Trip invite link<input className={`${field} mt-1`} readOnly value={invite} onFocus={(event) => event.currentTarget.select()} /></label>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className={btn.primary} onClick={() => void share()}><Icon name="share" />Share invite</button>
         <button type="button" className={btn.secondary} onClick={() => void copy(invitation, "Invite copied. Paste it into your group chat.")}><Icon name="copy" />Copy invite</button>
       </div>
     </section>
-    <section className="mt-4 rounded-2xl border border-line p-4">
-      <h3 className="font-bold">Just let them view</h3><p className="my-2 text-sm text-muted">A presentation of your itinerary. Anyone with this link can open it immediately, with no sign-up or passcode. They can’t edit. Private notes and reservation confirmations stay out of this view.</p>
+    <section className="border-t border-line py-4">
+      <h3 className="display-heading text-2xl leading-tight">Just let them view</h3><p className="my-2 text-base text-muted">A presentation of your itinerary. Anyone with this link can open it immediately, with no sign-up or passcode. They can’t edit. Private notes and reservation confirmations stay out of this view.</p>
       {viewPath && <label className={label}>Viewing link<input readOnly value={`${window.location.origin}${viewPath}`} onFocus={(event) => event.currentTarget.select()} className={`${field} mt-1`} /></label>}
       <div className="mt-3 flex flex-wrap gap-2">{viewPath ? <><button type="button" disabled={busy} className={btn.primary} onClick={() => void copy(`${window.location.origin}${viewPath}`, "Viewing link copied. Ready to share.")}><Icon name="copy" />Copy viewing link</button><a href={viewPath} target="_blank" rel="noreferrer" className={btn.secondary}>Open preview<Icon name="external" /></a><button type="button" disabled={busy} className={btn.quiet} onClick={() => void updatePreview("DELETE")}>{busy ? "Turning off…" : "Turn off viewing link"}</button></> : <button type="button" disabled={loading || busy} className={btn.primary} onClick={() => void updatePreview("POST")}><Icon name="share" />{loading ? "Loading…" : busy ? "Creating link…" : "Create viewing link"}</button>}</div>
       {error && <p role="alert" className="mt-3 text-sm">{error}</p>}
     </section>
-    <section className="mt-4 rounded-2xl border border-line p-4">
-      <h3 className="font-bold">Send the itinerary</h3><p className="my-2 text-sm text-muted">Copy the current plan with dates, times, places and booking status into a message or email.</p>
+    <section className="border-t border-line pt-4">
+      <h3 className="display-heading text-2xl leading-tight">Send the itinerary</h3><p className="my-2 text-base text-muted">Copy the current plan with dates, times, places and booking status into a message or email.</p>
       <button type="button" className={btn.secondary} onClick={() => void copy(itinerary, "Itinerary copied. Ready to send to your travel group.")}><Icon name="plan" />Copy itinerary</button>
     </section>
     {status && <p role="status" className="mt-4 text-sm font-semibold text-accent">{status}</p>}

@@ -10,7 +10,6 @@ import { useTrip } from "@/client/store";
 import { StatusPill } from "@/ui/badges";
 import { Icon } from "@/ui/Icon";
 import { btn, SectionNav } from "@/ui/kit";
-import { railList } from "@/ui/StopMedia";
 import { useCompose } from "../composer/Composer";
 import { IdeaFooter, IdeaSort, type IdeaOrder } from "../decide/Decide";
 import { TripMap } from "../map/TripMap";
@@ -48,16 +47,25 @@ export function Plan({ section = "days", day, go }: { section?: PlanSection; day
   const lastDay = days.at(-1) ?? trip.endDate;
 
   return (
-    <div className="itinerary-view mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 pt-4 md:px-0">
-      <h1 className="sr-only">Plan</h1>
+    <div className="itinerary-view mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 pt-4 md:px-0">
+      <header>
+        <h1 className="display-heading text-4xl leading-tight sm:text-5xl">Plan</h1>
+        <p className="mt-1 text-base wrap-anywhere text-muted">{trip.name}</p>
+      </header>
       <SectionNav label="Plan" items={SECTIONS} current={section} onPick={(id) => go({ tab: "plan", section: id })} />
 
       {section === "days" && (
-        <section aria-label="Days" className="flex flex-col gap-10">
-          <div className="flex flex-col gap-3"><BookingImport /><OfflineBookings /></div>
+        <section aria-label="Days" className="flex flex-col gap-6 sm:gap-8">
+          <section aria-labelledby="booking-tools-title" className="@container">
+            <h2 id="booking-tools-title" className="display-heading mb-3 text-3xl leading-tight">Booking tools</h2>
+            <ul className="grid divide-y divide-line border-t border-line @[42rem]:grid-cols-2 @[42rem]:divide-x @[42rem]:divide-y-0">
+              <li className="min-w-0"><BookingImport showDetails /></li>
+              <li className="min-w-0"><OfflineBookings /></li>
+            </ul>
+          </section>
           {trip.items.length === 0 && (
             <div className="flex flex-col gap-3">
-              <h2 className="text-xl font-bold">Make this trip yours</h2>
+              <h2 className="display-heading text-3xl leading-tight">Make this trip yours</h2>
               <p className="text-base text-muted">Start with where you sleep or how you get there. Ideas without a day go in Ideas.</p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => compose({ day: trip.startDate, kind: "stay" })} className={btn.primary}>
@@ -100,7 +108,7 @@ export function Plan({ section = "days", day, go }: { section?: PlanSection; day
           ) : (
             <>
               {saved.length > 1 && <IdeaSort value={ideaSort} onChange={setIdeaSort} />}
-              <ul className="-mx-2 flex flex-col divide-y divide-line">
+              <ul className="itinerary-list divide-y divide-line border-y border-line">
                 {(ideaSort === "wanted" ? mostWanted(saved) : saved).map((i) => (
                   <ItemRow key={i.id} item={i} onOpen={() => open(i)} footer={<IdeaFooter item={i} onOpen={() => open(i)} />} />
                 ))}
@@ -152,17 +160,20 @@ function Day({ date, last, onOpen, onAdd }: { date: string; last: boolean; onOpe
   const stay = last ? null : stayOn(trip, date);
   const n = stay ? nightOf(stay, date) : null;
   return (
-    <section id={`day-${date}`} aria-labelledby={`day-${date}-title`} className="scroll-mt-4">
-      <div className="flex flex-col gap-1.5 pb-2">
-        <h2 id={`day-${date}-title`} className="text-xl leading-tight font-bold">
-          {weekday(date, true)}, {monthDay(date)}
+    <section id={`day-${date}`} aria-labelledby={`day-${date}-title`} className="grid scroll-mt-4 content-start gap-3 border-t border-line-strong pt-5 xl:grid-cols-[13rem_minmax(0,1fr)] xl:gap-8">
+      <div className="flex min-w-0 flex-col gap-2 pb-2 xl:pb-0">
+        <h2 id={`day-${date}-title`}>
+          <time dateTime={date} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 xl:flex-col">
+            <span className="text-base font-semibold text-muted">{weekday(date, true)}</span>
+            <span className="display-heading text-4xl leading-none">{monthDay(date)}</span>
+          </time>
         </h2>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-base text-muted">
           {!last &&
             (stay ? (
               <span className="inline-flex min-w-0 items-center gap-1.5">
                 <Icon name="bed" className="size-4 shrink-0" />
-                <span className="min-w-0">
+                <span className="min-w-0 wrap-anywhere">
                   {stay.title}
                   {n && n.of > 1 ? `, night ${n.night} of ${n.of}` : ""}
                 </span>
@@ -174,7 +185,7 @@ function Day({ date, last, onOpen, onAdd }: { date: string; last: boolean; onOpe
           <DayWeatherLine date={date} />
         </div>
       </div>
-      <ol className={railList(true)}>
+      <ol className="itinerary-list min-w-0 divide-y divide-line border-t border-line xl:-mt-2 xl:border-t-0">
         {rows.map((r) => (
           <Fragment key={r.key}>
             <LegRow shown={legs.get(r.key)} />

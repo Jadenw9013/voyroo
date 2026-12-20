@@ -198,7 +198,7 @@ export function Assistant({ first, itemId, day }: { first: string; itemId: strin
           ))}
           {queued && (
             <div className="ml-10 flex flex-col items-end gap-1 self-end opacity-70">
-              <p className="rounded-2xl rounded-br-md bg-accent px-4 py-2.5 text-base whitespace-pre-wrap text-on-accent">{queued.text || "Screenshot queued"}</p>
+              <p className="rounded-md border border-line bg-sunken px-4 py-2.5 text-base whitespace-pre-wrap text-ink">{queued.text || "Screenshot queued"}</p>
               {busy && queued.afterTurn === progress.turn
                 ? <p className="text-sm text-muted">Sends when this answer finishes</p>
                 : <button type="button" className={`${btn.quiet} text-sm`} disabled={busy || !online || voiceBusy} onClick={() => sendQueued(queued)}>Send queued message</button>}
@@ -299,7 +299,7 @@ export function Assistant({ first, itemId, day }: { first: string; itemId: strin
               Stop
             </button>
           ) : (
-            <button type="submit" disabled={!online || voiceBusy || location.state.status === "locating" || (!input.trim() && !images.length)} aria-label="Send" className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent text-on-accent disabled:opacity-40">
+            <button type="submit" disabled={!online || voiceBusy || location.state.status === "locating" || (!input.trim() && !images.length)} aria-label="Send" className="flex size-11 shrink-0 items-center justify-center rounded-md bg-accent text-on-accent disabled:opacity-40">
               <Icon name="send" />
             </button>
           )}
@@ -336,7 +336,7 @@ function Message({ m, onAnswer, answerDisabled, canReadAloud }: { m: AssistantMe
             )}
           </div>
         )}
-        {text && <p className="rounded-2xl rounded-br-md bg-accent px-4 py-2.5 text-base whitespace-pre-wrap text-on-accent">{text}</p>}
+        {text && <p className="rounded-md border border-line bg-sunken px-4 py-2.5 text-base whitespace-pre-wrap text-ink">{text}</p>}
       </div>
     );
   }

@@ -8,14 +8,14 @@ import { Icon, type IconName } from "./Icon";
 /* Shared class strings, so every button and field looks and behaves the same. */
 
 export const btn = {
-  primary: "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-accent px-4 text-base font-bold text-on-accent disabled:opacity-50",
-  secondary: "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 text-base font-semibold text-ink hover:bg-sunken disabled:opacity-50",
-  quiet: "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-base font-semibold text-accent hover:bg-sunken disabled:opacity-50",
-  danger: "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-base font-semibold text-danger hover:bg-sunken disabled:opacity-50",
+  primary: "inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-accent px-4 text-base font-bold text-on-accent disabled:opacity-50",
+  secondary: "inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-line-strong px-4 text-base font-semibold text-ink hover:bg-sunken disabled:opacity-50",
+  quiet: "inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-3 text-base font-semibold text-accent underline-offset-4 hover:bg-sunken hover:underline disabled:opacity-50",
+  danger: "inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-3 text-base font-semibold text-danger hover:bg-sunken disabled:opacity-50",
 };
 
 export const field =
-  "min-h-11 w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-base text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30";
+  "min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-base text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30";
 
 export const label = "flex flex-col gap-1 text-sm font-semibold text-muted";
 
@@ -103,8 +103,8 @@ export function ToastBar() {
 /** A section heading inside a screen: sentence case, no label above it. */
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="mb-2 flex items-end justify-between gap-3">
-      <h2 className="text-lg font-bold">{children}</h2>
+    <div className="mb-3 flex flex-wrap items-end justify-between gap-3 border-b border-line pb-2">
+      <h2 className="display-heading text-2xl leading-tight">{children}</h2>
       {action}
     </div>
   );
@@ -118,14 +118,14 @@ export function SectionTitle({ children, action }: { children: ReactNode; action
 export function SectionNav<T extends string>({ label: name, items, current, onPick }: { label: string; items: { id: T; label: string }[]; current: T; onPick: (id: T) => void }) {
   return (
     <nav aria-label={name}>
-      <ul className="flex gap-1 rounded-xl bg-sunken p-1">
+      <ul className="flex gap-1 border-y border-line">
         {items.map((it) => (
           <li key={it.id} className="flex min-w-0 flex-1">
             <button
               type="button"
               aria-current={current === it.id ? "page" : undefined}
               onClick={() => onPick(it.id)}
-              className={`flex min-h-11 w-full items-center justify-center rounded-lg px-2 text-base font-semibold ${current === it.id ? "bg-surface font-bold text-ink shadow-lift ring-2 ring-accent" : "text-muted hover:text-ink"}`}
+              className={`flex min-h-11 w-full items-center justify-center border-b-2 px-2 text-base font-semibold ${current === it.id ? "border-accent text-ink" : "border-transparent text-muted hover:bg-sunken hover:text-ink"}`}
             >
               {it.label}
             </button>

@@ -4,7 +4,7 @@
  * server-drawn viewing page renders the same buttons as links.
  */
 export function actionClass(tone: "default" | "ticket" = "default"): string {
-  return `inline-flex min-h-14 shrink-0 items-center gap-2 rounded-full px-5 text-base font-semibold ${
-    tone === "ticket" ? "bg-on-ticket text-ticket" : "border border-line bg-surface text-ink hover:bg-sunken"
+  return `inline-flex min-h-14 max-w-full items-center gap-2 rounded-md px-4 text-base font-semibold wrap-anywhere ${
+    tone === "ticket" ? "bg-on-ticket text-ticket" : "border border-line-strong text-ink hover:bg-sunken"
   }`;
 }
