@@ -107,9 +107,33 @@ describe("derive", () => {
   });
 
   it("knows what's next", () => {
-    const nn = nowNext(seed, "2026-11-26", Date.parse("2026-11-26T09:15:00-06:00"));
+    const nn = nowNext(seed, Date.parse("2026-11-26T09:15:00-06:00"));
     expect(nn.next?.item.id).toBe("lodging-atitlan");
     expect(nn.minutesToNext).toBe(45);
+  });
+
+  it("keeps an overnight flight current and uses local time at the next airport", () => {
+    const trip: Trip = { ...seed, items: [{
+      id: "east", title: "Red-eye", kind: "flight",
+      start: { date: "2026-11-26", time: "22:30", tz: "America/Los_Angeles" },
+      end: { date: "2026-11-27", time: "07:00", tz: "America/New_York" },
+    }] };
+    const nn = nowNext(trip, Date.parse("2026-11-27T10:00:00Z"));
+    expect(nn.now?.key).toBe("east:start");
+    expect(nn.next?.key).toBe("east:end");
+    expect(nn.minutesToNext).toBe(120);
+    expect(nowNext(trip, Date.parse("2026-11-27T12:00:00Z")).now).toBeNull();
+  });
+
+  it("looks beyond optional plans, undated ideas and a whole free day", () => {
+    const trip: Trip = { ...seed, items: [
+      { id: "maybe", title: "Optional visit", kind: "activity", maybe: true, start: { date: "2026-11-26", time: "18:00" } },
+      { id: "cafe", title: "Coffee", kind: "food" },
+      { id: "tour", title: "Kayaking", kind: "activity", start: { date: "2026-11-28", time: "08:00" } },
+    ] };
+    const nn = nowNext(trip, Date.parse("2026-11-26T17:00:00-06:00"));
+    expect(nn.next?.key).toBe("tour:start");
+    expect(nn.minutesToNext).toBe(39 * 60);
   });
 
   it("lists what needs booking", () => {

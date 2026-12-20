@@ -9,7 +9,7 @@ import { dayRows, ideas, nightOf, nowNext, phase, rowVerb, stayOn, tripDays, typ
 import { drivable, emergencyLines, ESSENTIAL_FIELDS } from "@/domain/essentials";
 import { directionsUrl, instagramUrl, itemPhotoUrl, mapsLink, postInfo, telUrl, tripCoverUrl, whatsappUrl } from "@/domain/links";
 import { dayLegs, describeLeg, routeKeys } from "@/domain/travel";
-import { daysBetween, formatDay, formatDuration, formatRange, formatTime, monthDay, todayIn, weekday, zoneName } from "@/domain/time";
+import { daysBetween, formatDay, formatDuration, formatTime, monthDay, todayIn, tripDates, weekday, zoneName } from "@/domain/time";
 import type { Essentials, Item, Trip, When } from "@/domain/types";
 import type { TempUnit } from "@/domain/weather";
 import { actionClass } from "@/ui/action";
@@ -23,6 +23,8 @@ import { ShareWeatherCredit, ShareWeatherLine } from "@/features/share/ShareWeat
 import { LegRow, type Shown } from "@/features/travel/Travel";
 import { PreviewUpdates } from "@/features/trip/PreviewUpdates";
 import { PrintTrip } from "@/features/trip/PrintTrip";
+import { presentation, withAccess } from "@/features/share/presentation";
+import { TripSlideshow } from "@/features/share/TripSlideshow";
 
 export const metadata: Metadata = { title: "Trip itinerary", robots: { index: false, follow: false }, referrer: "no-referrer" };
 
@@ -70,9 +72,10 @@ export default async function PreviewPage({ params }: { params: Promise<{ tripId
             <p className="text-base font-semibold text-accent">Shared travel guide · View only</p>
             <h1 id="guide-title" className="display-heading shared-guide-title wrap-anywhere">{trip.name}</h1>
             <p className="text-lg leading-snug text-muted">
-              {formatRange(trip.startDate, trip.endDate)}, {trip.startDate.slice(0, 4)}
+              {tripDates(trip)}
               {travelers > 0 && <span className="block text-base">{travelers} {travelers === 1 ? "person" : "people"} going</span>}
             </p>
+            <TripSlideshow slides={presentation(trip, now, access)} />
           </div>
           <div className="cover-photo order-first -mx-5 aspect-[5/4] overflow-hidden bg-sunken sm:mx-0 md:order-none md:aspect-[4/3] print:hidden">
             <img src={withAccess(tripCoverUrl(trip), access)} alt="" decoding="async" fetchPriority="high" className="size-full object-cover" />
@@ -159,11 +162,6 @@ async function savedLegs(trip: Trip): Promise<Map<string, Shown>> {
   return out;
 }
 
-/** Photo lookups need trip access; on this page, the viewing token is that access. */
-function withAccess(src: string, access: Access): string {
-  return src.startsWith("/api/photo?") ? `${src}&trip=${encodeURIComponent(access.tripId)}&token=${access.token}` : src;
-}
-
 /** Feature one stop of each kind so the photos show different parts of the trip. */
 function TripHighlights({ trip, access }: { trip: Trip; access: Access }) {
   const candidates = trip.items.flatMap((item) => {
@@ -228,10 +226,10 @@ function statusOf(item: Item) {
 /** Now and next today (or, before the trip, the first thing), and tonight's bed, with what you need to get there. */
 function Upcoming({ trip, today, now, when }: { trip: Trip; today: string; now: number; when: "before" | "during" }) {
   const day = when === "during" ? today : trip.startDate;
-  const nn = when === "during" ? nowNext(trip, day, now) : null;
-  const first = dayRows(trip, day).find((r) => r.at !== null) ?? null;
+  const nn = when === "during" ? nowNext(trip, now) : null;
+  const first = dayRows(trip, day).find((r) => r.at !== null && !r.item.maybe) ?? null;
   const row = nn ? (nn.now ?? nn.next) : first;
-  const label = nn?.now ? "Now" : nn?.next ? "Next" : "First up";
+  const label = nn?.now ? "Now" : nn?.next ? (nn.next.when.date !== day ? `Next · ${formatDay(nn.next.when.date)}` : "Next") : "First up";
   const until = when === "before" ? (daysBetween(today, trip.startDate) === 1 ? "tomorrow" : `in ${daysBetween(today, trip.startDate)} days`) : !nn?.now && nn?.minutesToNext != null && nn.minutesToNext >= 0 ? `in ${formatDuration(nn.minutesToNext)}` : null;
   const stay = when === "during" ? stayOn(trip, today) : null;
   return (

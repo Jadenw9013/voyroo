@@ -70,6 +70,14 @@ export function formatRange(first: string, last: string): string {
   return a.getUTCMonth() === b.getUTCMonth() ? `${monthDay(first)} – ${b.getUTCDate()}` : `${monthDay(first)} – ${monthDay(last)}`;
 }
 
+/** Include the year on both sides if the trip spans New Year. */
+export function tripDates({ startDate, endDate }: { startDate: string; endDate: string }): string {
+  const firstYear = startDate.slice(0, 4);
+  const lastYear = endDate.slice(0, 4);
+  if (firstYear !== lastYear) return `${monthDay(startDate)}, ${firstYear} – ${monthDay(endDate)}, ${lastYear}`;
+  return `${startDate === endDate ? formatDay(startDate) : formatRange(startDate, endDate)}, ${firstYear}`;
+}
+
 /** "13:05" → "1:05 PM". */
 export function formatTime(time: string): string {
   const [h, m] = time.split(":").map(Number);

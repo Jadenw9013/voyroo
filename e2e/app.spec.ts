@@ -58,8 +58,7 @@ test("create a vacation with separate destination and home settings, then add a 
   // On a phone, new trips start from the home page behind the logo; the trip's own + only adds to this trip.
   await page.getByRole("link", { name: "Voyroo home", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "Tell the planner about your trip" })).toBeVisible();
-  // The home page lists the trip in its phone strip and in the library.
-  await expect(page.getByRole("link", { name: /Birthday getaway/ }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: /Birthday getaway/ })).toBeVisible();
   const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
   expect(accessibility.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id)).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
@@ -250,8 +249,9 @@ test("Ask Voyroo shares an approximate location only for the question it was att
     return (await request).postDataJSON();
   }
 
+  const firstRequest = page.waitForRequest("**/api/t/guatemala/chat");
   await sheet.getByRole("button", { name: "What’s next?" }).click();
-  const first = await sendAndRead();
+  const first = (await firstRequest).postDataJSON();
   expect(first).not.toHaveProperty("location");
   expect(first.context.timeZone).toBe(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone));
   await locate.click();

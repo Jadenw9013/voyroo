@@ -1,8 +1,8 @@
 "use client";
 
 import { Fragment, useState } from "react";
-import { dayRows, ideas, nightOf, stayOn, tripDays } from "@/domain/derive";
-import { mostWanted } from "@/domain/discuss";
+import { dayRows, ideas, nightOf, nights, tripDays } from "@/domain/derive";
+import { mostWanted, tally } from "@/domain/discuss";
 import { addDays, formatDay, monthDay, weekday } from "@/domain/time";
 import type { Item } from "@/domain/types";
 import type { PlanSection, View } from "@/client/router";
@@ -18,8 +18,8 @@ import { AddStop, ItemRow } from "../shared";
 import { LegRow, useDayLegs } from "../travel/Travel";
 import { SyncLine } from "../SyncLine";
 import { DayWeatherLine, WeatherFootnote } from "../weather/DayWeather";
-import { BookingImport } from "../bookings/BookingImport";
-import { OfflineBookings } from "../bookings/OfflineBookings";
+import { BookingTools } from "./BookingFinder";
+import { PlanDays, ScheduleIdea } from "./PlanDays";
 import { PastePlan } from "./PastePlan";
 
 const SECTIONS: { id: PlanSection; label: string }[] = [
@@ -40,11 +40,16 @@ export function Plan({ section = "days", day, go }: { section?: PlanSection; day
   const compose = useCompose();
   const [pasting, setPasting] = useState(false);
   const [ideaSort, setIdeaSort] = useState<IdeaOrder>("added");
+  const [scheduling, setScheduling] = useState<string | null>(null);
   const open = (item: Item) => go({ tab: "item", itemId: item.id });
   const saved = ideas(trip);
   const posts = postsOf(trip);
   const days = tripDays(trip);
   const lastDay = days.at(-1) ?? trip.endDate;
+  const stays = new Map(section === "days" ? nights(trip).map((night) => [night.date, night.stay]) : []);
+  const pickedIdea = saved.find((idea) => idea.id === scheduling);
+  const votes = new Map(saved.map((idea) => [idea.id, tally(idea).in.length]));
+  const mostVotes = Math.max(0, ...votes.values());
 
   return (
     <div className="itinerary-view mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 pt-4 md:px-0">
@@ -56,13 +61,8 @@ export function Plan({ section = "days", day, go }: { section?: PlanSection; day
 
       {section === "days" && (
         <section aria-label="Days" className="flex flex-col gap-6 sm:gap-8">
-          <section aria-labelledby="booking-tools-title" className="@container">
-            <h2 id="booking-tools-title" className="display-heading mb-3 text-3xl leading-tight">Booking tools</h2>
-            <ul className="grid divide-y divide-line border-t border-line @[42rem]:grid-cols-2 @[42rem]:divide-x @[42rem]:divide-y-0">
-              <li className="min-w-0"><BookingImport showDetails /></li>
-              <li className="min-w-0"><OfflineBookings /></li>
-            </ul>
-          </section>
+          <PlanDays days={days} go={go} />
+          <BookingTools compact={trip.items.filter((item) => item.start).length > 1} />
           {trip.items.length === 0 && (
             <div className="flex flex-col gap-3">
               <h2 className="display-heading text-3xl leading-tight">Make this trip yours</h2>
@@ -78,7 +78,7 @@ export function Plan({ section = "days", day, go }: { section?: PlanSection; day
             </div>
           )}
           {days.map((d) => (
-            <Day key={d} date={d} last={d === lastDay} onOpen={open} onAdd={() => compose({ day: d })} />
+            <Day key={d} date={d} last={d === lastDay} stay={stays.get(d)} onOpen={open} onAdd={() => compose({ day: d })} />
           ))}
           <div className="flex flex-col items-start gap-1">
             <button
@@ -102,23 +102,41 @@ export function Plan({ section = "days", day, go }: { section?: PlanSection; day
 
       {section === "ideas" && (
         <section aria-label="Ideas" className="flex flex-col gap-3">
-          <p className="text-base text-muted">No day yet. Say if you&apos;re in, and see what the rest of the group thinks.</p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="display-heading text-3xl leading-tight">Group ideas</h2>
+            <button type="button" onClick={() => compose({ day: null })} className={btn.primary}>
+              <Icon name="plus" className="size-4" />
+              Save an idea
+            </button>
+          </div>
           {saved.length === 0 ? (
-            <p className="text-base">Nothing saved without a day. Tap Add or ask and type something with no day, or paste a link.</p>
+            <p className="text-base text-muted">Save a place or paste a link, then vote together and pick a day.</p>
           ) : (
             <>
               {saved.length > 1 && <IdeaSort value={ideaSort} onChange={setIdeaSort} />}
               <ul className="itinerary-list divide-y divide-line border-y border-line">
                 {(ideaSort === "wanted" ? mostWanted(saved) : saved).map((i) => (
-                  <ItemRow key={i.id} item={i} onOpen={() => open(i)} footer={<IdeaFooter item={i} onOpen={() => open(i)} />} />
+                  <ItemRow key={i.id} item={i} onOpen={() => open(i)} footer={
+                    <>
+                      <IdeaFooter item={i} onOpen={() => open(i)} />
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 px-1 pb-4">
+                        <button type="button" onClick={() => setScheduling(i.id)} className={btn.secondary}>
+                          <Icon name="today" className="size-4" /> Pick a day
+                        </button>
+                        {mostVotes >= 2 && votes.get(i.id) === mostVotes && (
+                          <span className="flex min-h-11 items-center gap-1.5 font-semibold text-accent">
+                            <Icon name="users" className="size-4" />
+                            Group favorite · {mostVotes} in
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  } />
                 ))}
               </ul>
             </>
           )}
-          <button type="button" onClick={() => compose({})} className={`${btn.quiet} -ml-3 self-start`}>
-            <Icon name="plus" />
-            Save an idea
-          </button>
+          {pickedIdea && <ScheduleIdea key={pickedIdea.id} item={pickedIdea} days={days} onClose={() => setScheduling(null)} />}
         </section>
       )}
 
@@ -153,16 +171,15 @@ export function Plan({ section = "days", day, go }: { section?: PlanSection; day
   );
 }
 
-function Day({ date, last, onOpen, onAdd }: { date: string; last: boolean; onOpen: (i: Item) => void; onAdd: () => void }) {
+function Day({ date, last, stay, onOpen, onAdd }: { date: string; last: boolean; stay?: Item | null; onOpen: (i: Item) => void; onAdd: () => void }) {
   const { trip } = useTrip();
   const rows = dayRows(trip, date);
   const legs = useDayLegs(date);
-  const stay = last ? null : stayOn(trip, date);
   const n = stay ? nightOf(stay, date) : null;
   return (
-    <section id={`day-${date}`} aria-labelledby={`day-${date}-title`} className="grid scroll-mt-4 content-start gap-3 border-t border-line-strong pt-5 xl:grid-cols-[13rem_minmax(0,1fr)] xl:gap-8">
+    <section id={`day-${date}`} aria-labelledby={`day-${date}-title`} className="grid scroll-mt-16 content-start gap-3 border-t border-line-strong pt-5 xl:grid-cols-[13rem_minmax(0,1fr)] xl:gap-8">
       <div className="flex min-w-0 flex-col gap-2 pb-2 xl:pb-0">
-        <h2 id={`day-${date}-title`}>
+        <h2 id={`day-${date}-title`} tabIndex={-1}>
           <time dateTime={date} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 xl:flex-col">
             <span className="text-base font-semibold text-muted">{weekday(date, true)}</span>
             <span className="display-heading text-4xl leading-none">{monthDay(date)}</span>

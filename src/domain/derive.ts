@@ -100,12 +100,16 @@ export function rowVerb(row: Row): string | null {
 
 /** Everything on a day: timed rows in chronological order (taking time zones into account), then untimed ones. */
 export function dayRows(trip: Trip, date: string): Row[] {
+  return itineraryRows(trip, date);
+}
+
+function itineraryRows(trip: Trip, date?: string): Row[] {
   const rows: Row[] = [];
   for (const item of trip.items) {
     if (!item.start) continue;
-    if (item.start.date === date) rows.push({ key: `${item.id}:start`, item, part: "start", when: item.start, at: instantOf(item.start, trip.tz) });
+    if (!date || item.start.date === date) rows.push({ key: `${item.id}:start`, item, part: "start", when: item.start, at: instantOf(item.start, trip.tz) });
     const end = item.end;
-    if (end && end.date === date && end.date !== item.start.date && item.kind !== "food") {
+    if (end && (!date || end.date === date) && end.date !== item.start.date && item.kind !== "food") {
       rows.push({ key: `${item.id}:end`, item, part: "end", when: end, at: instantOf(end, trip.tz) });
     }
   }
@@ -130,14 +134,15 @@ export function ideas(trip: Trip): Item[] {
 export interface NowNext {
   /** Happening right now (started, not yet ended). */
   now: Row | null;
-  /** The next timed thing today, or tomorrow's first if today is done. */
+  /** The next scheduled time, including across midnight or a free day. */
   next: Row | null;
   /** Minutes until `next` starts. */
   minutesToNext: number | null;
 }
 
-export function nowNext(trip: Trip, date: string, nowMs: number): NowNext {
-  const rows = dayRows(trip, date).filter((r) => r.at !== null);
+export function nowNext(trip: Trip, nowMs: number): NowNext {
+  // Use instants rather than local calendar order for flights across time zones.
+  const rows = itineraryRows(trip).filter((r) => r.at !== null && !r.item.maybe);
   let now: Row | null = null;
   for (const r of rows) {
     if (r.part !== "start" || r.at! > nowMs) continue;

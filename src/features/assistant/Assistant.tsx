@@ -18,6 +18,7 @@ import { Answer } from "./Answer";
 import { GroundingAttribution } from "./GroundingAttribution";
 import { LocationControl, useAssistantLocation } from "./Location";
 import { shrink } from "./images";
+import { QuickQuestions } from "./QuickQuestions";
 import { ReadAloud } from "./ReadAloud";
 import { ReplyStatus } from "./ReplyStatus";
 import { VoiceInput } from "./VoiceInput";
@@ -40,7 +41,7 @@ export function Assistant({ first, itemId, day }: { first: string; itemId: strin
   const sent = useRef(false);
   const transcript = useRef<HTMLDivElement>(null);
   const transcriptBody = useRef<HTMLDivElement>(null);
-  const follow = useRef<"reply" | "end" | null>("reply");
+  const follow = useRef<"reply" | "end" | null>(messages.length || first ? "reply" : null);
   const autoScrollTop = useRef<number | null>(null);
   const [voiceBusy, setVoiceBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -123,8 +124,9 @@ export function Assistant({ first, itemId, day }: { first: string; itemId: strin
     return { body: { context, ...(point ? { location: point } : {}) } };
   }
 
-  function send() {
-    const text = input.trim();
+  const waiting = messages.at(-1)?.parts.find((p) => p.type === "tool-ask_user" && p.state === "input-available");
+
+  function send(text = input.trim()) {
     if (!online || voiceBusy || location.state.status === "locating" || (!text && !images.length)) return;
     follow.current = "reply";
     if (busy) {
@@ -135,7 +137,6 @@ export function Assistant({ first, itemId, day }: { first: string; itemId: strin
       return;
     }
     const options = requestOptions();
-    const waiting = messages.at(-1)?.parts.find((p) => p.type === "tool-ask_user" && p.state === "input-available");
     if (waiting && waiting.type === "tool-ask_user" && !images.length) {
       void addToolOutput({ tool: "ask_user", toolCallId: waiting.toolCallId, output: text, options });
     } else {
@@ -147,6 +148,16 @@ export function Assistant({ first, itemId, day }: { first: string; itemId: strin
     setInput("");
     setImages([]);
   }
+
+  const welcome = messages.length === 0 && (!first || conversationNumber > 0);
+  const shortcutsDisabled = !online || busy || voiceBusy || location.state.status === "locating" || !!input.trim() || images.length > 0;
+  const questions = {
+    item: focus ?? null,
+    day,
+    located: location.state.status === "ready",
+    disabled: shortcutsDisabled,
+    onAsk: send,
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -165,24 +176,13 @@ export function Assistant({ first, itemId, day }: { first: string; itemId: strin
         className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none] focus-visible:-outline-offset-3"
       >
         <div ref={transcriptBody} className="flex min-w-0 flex-col gap-4 px-4 py-4 [overflow-wrap:anywhere] sm:px-5">
-          {focus && (
+          {focus && !welcome && (
             <p className="flex items-center gap-2 rounded-xl bg-sunken px-3 py-2 text-sm">
               <Icon name={KIND_ICON[focus.kind]} className="size-4" />
               About <strong className="truncate">{focus.title}</strong>
             </p>
           )}
-          {messages.length === 0 && (!first || conversationNumber > 0) && (
-            <div className="flex flex-col gap-2">
-              <p className="text-base text-muted">Ask about the itinerary, find a place to stop, or make a change to the plan.</p>
-              <div className="flex flex-wrap gap-2" aria-label="Suggested questions">
-                {["What’s next?", "What’s nearby?", "How much free time do I have?"].map((prompt) => (
-                  <button key={prompt} type="button" className={`${btn.secondary} text-sm`} onClick={() => { setInput(prompt); inputRef.current?.focus(); }}>
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          {welcome && <QuickQuestions {...questions} />}
           {messages.map((m) => (
             <Message
               key={m.id}
@@ -217,6 +217,7 @@ export function Assistant({ first, itemId, day }: { first: string; itemId: strin
 
       <ReplyStatus progress={progress} busy={busy} online={online} />
       <div className="max-h-[65%] shrink-0 overflow-y-auto overscroll-contain border-t border-line bg-surface px-4 pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))] sm:px-5">
+        {messages.length > 0 && !waiting && !queued && !error && !shortcutsDisabled && <QuickQuestions {...questions} compact />}
         {images.length > 0 && (
           <ul className="mb-3 flex flex-wrap gap-3">
             {images.map((u, i) => (
@@ -242,9 +243,10 @@ export function Assistant({ first, itemId, day }: { first: string; itemId: strin
             setInput("");
             newConversation(tripId);
             sent.current = true;
-            follow.current = "reply";
+            follow.current = null;
+            transcript.current?.scrollTo({ top: 0 });
             setConversationNumber((number) => number + 1);
-            inputRef.current?.focus({ preventScroll: true });
+            if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus({ preventScroll: true });
           }}
           onSubmit={(e) => {
             e.preventDefault();
@@ -278,7 +280,7 @@ export function Assistant({ first, itemId, day }: { first: string; itemId: strin
             rows={Math.min(5, Math.max(1, input.split("\n").length))}
             placeholder={online ? "Ask Voyroo…" : "Needs a connection"}
             aria-label="Message the assistant"
-            data-autofocus
+            data-autofocus={typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches ? true : undefined}
             maxLength={6000}
             className={`${field} max-h-24 min-h-11 min-w-0 flex-1 resize-none overflow-y-auto [field-sizing:content]`}
           />

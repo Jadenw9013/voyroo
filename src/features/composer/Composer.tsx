@@ -66,7 +66,7 @@ export function ComposerProvider({ children, serverNow }: { children: ReactNode;
           title={asking ? "Ask Voyroo" : "Add or ask"}
           wide
           conversation={asking}
-          headerAction={asking && <button type="reset" form="assistant-composer" className="min-h-11 rounded-lg px-2 text-sm font-semibold text-muted hover:bg-sunken hover:text-ink">New conversation</button>}
+          headerAction={asking && <button type="reset" form="assistant-composer" aria-label="New conversation" className="min-h-11 rounded-md px-2 text-sm font-semibold text-muted hover:bg-sunken hover:text-ink">New <span className="min-[390px]:hidden">chat</span><span className="hidden min-[390px]:inline">conversation</span></button>}
         >
           {req && (asking
             ? <Assistant key={session} first={req.text ?? ""} itemId={req.itemId ?? null} day={req.day ?? null} />
@@ -143,21 +143,22 @@ function ComposerBody({ req, serverNow, onAsk, onDone }: { req: ComposeRequest; 
         aria-label="Add or ask"
         className={`${field} resize-none text-lg`}
       />
-      {parsed.type === "empty" && (
-        <div className="flex flex-col gap-1">
-          <ScreenshotButton className="self-start" />
-          <p className="text-sm text-muted">Up to {MAX_SCREENSHOTS} at once: confirmation emails, Airbnb, airline and tour bookings. Each one becomes a booking with its dates, confirmation number and address.</p>
-          <ReceiptsToggle />
-          <BookingImport />
-        </div>
-      )}
-
       {(parsed.type === "empty" || parsed.type === "ask") && (
         <div className="flex flex-wrap gap-2">
           {parsed.type === "empty" && (
-            <button type="button" onClick={() => onAsk("")} className={btn.secondary}><Icon name="message" className="size-4" />Ask Voyroo</button>
+            <button type="button" onClick={() => onAsk("")} className={btn.primary}><Icon name="message" className="size-4" />Ask Voyroo</button>
           )}
           <button type="button" onClick={() => setManual(true)} className={btn.secondary}>Add details manually</button>
+        </div>
+      )}
+      {parsed.type === "empty" && (
+        <div className="flex flex-col gap-2 border-y border-line py-4">
+          <div className="flex flex-wrap gap-2">
+            <ScreenshotButton />
+            <BookingImport />
+          </div>
+          <p className="text-sm text-muted">Import dates, addresses and confirmation numbers from up to {MAX_SCREENSHOTS} booking screenshots.</p>
+          <ReceiptsToggle />
         </div>
       )}
       {parsed.type === "empty" && <Hints day={req.day ?? null} onPick={setText} onAsk={onAsk} />}
