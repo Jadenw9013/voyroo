@@ -148,7 +148,7 @@ export class TripStore {
         const earlier = (await this.history(id, 30)).find((e) => e.key === meta.key);
         if (earlier) return { ok: true, state, entry: earlier, replayed: true };
       }
-      const prepared = prepareChange(state, ops, meta);
+      const prepared = prepareChange(state, ops, { ...meta, planningWrites: false });
       if (!prepared.ok) return { ok: false, reason: "invalid", issues: prepared.issues, state };
       const written = await this.db.cas(id, state.version, JSON.stringify(prepared.trip), JSON.stringify(prepared.entry), HISTORY_LIMIT, {
         receipts: receiptChanges(state.trip, prepared.trip),

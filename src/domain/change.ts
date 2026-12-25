@@ -34,6 +34,7 @@ export interface OpIssue {
 }
 
 export interface ChangeMeta {
+  planningWrites?: boolean;
   accountId?: string;
   author: string;
   /** A person confirmed changes to booked items. */
@@ -46,7 +47,7 @@ export interface ChangeMeta {
 
 export type Prepared = { ok: true; trip: Trip; entry: ChangeEntry } | { ok: false; issues: OpIssue[] };
 
-export const MAX_OPS = 60;
+export const MAX_OPS = 200;
 
 /** Validates raw ops (from JSON, the outbox or the assistant) without applying them. */
 export function parseOps(raw: unknown): { ok: true; ops: Op[] } | { ok: false; issues: OpIssue[] } {
@@ -124,6 +125,24 @@ export function tripProblems(trip: Trip): string[] {
     if (todoIds.has(t.id)) out.push(`Two to-dos share the id "${t.id}".`);
     todoIds.add(t.id);
   }
+  // Keep a removed prerequisite visible as blocked until someone relinks or clears it.
+  const dependencies = new Map(trip.todos.map(t => [t.id, t.dependsOn ?? []]));
+  const estimates = trip.estimates ?? [];
+  const inclusions = new Map(estimates.map(e => [e.id, e.includedIn ? [e.includedIn] : []]));
+  if (inclusions.size !== estimates.length) out.push("Two estimates share an ID.");
+  for (const [label, graph] of [["Task dependencies", dependencies], ["Budget inclusions", inclusions]] as const) {
+    const path = new Set<string>(), done = new Set<string>();
+    function cycle(id: string): boolean {
+      if (path.has(id)) return true;
+      if (done.has(id)) return false;
+      path.add(id);
+      if (graph.get(id)?.some(cycle)) return true;
+      path.delete(id);
+      done.add(id);
+      return false;
+    }
+    if (Array.from(graph.keys()).some(cycle)) out.push(label + " cannot form a loop.");
+  }
   // Who paid and who shares it aren't checked against `people`: removing someone mustn't break the money they're part of.
   const expenseIds = new Set<string>();
   for (const e of trip.expenses ?? []) {
@@ -132,6 +151,17 @@ export function tripProblems(trip: Trip): string[] {
   }
   out.push(...packingProblems(trip));
   return out;
+}
+
+/** Refuse new fields at the write boundary while continuing to merge legacy edits into enriched snapshots. */
+const planningKeys = new Set(["journey", "city", "freeTime", "stay", "stage", "sourceId", "fold", "due", "dependsOn", "checkedOn", "nextAction", "plannedCount", "ptoDays", "route", "planningFx", "exclusions"]);
+function isPlanningEdit(op: Op) {
+  if (op.op.startsWith("estimate.")) return true;
+  const data = "set" in op ? op.set : "item" in op ? op.item : "todo" in op ? op.todo : null;
+  if (!data || typeof data !== "object") return false;
+  return Object.entries(data).some(([key, value]) => planningKeys.has(key) ||
+    (key === "source" && op.op.startsWith("todo.")) ||
+    ((key === "start" || key === "end") && value && typeof value === "object" && "fold" in value));
 }
 
 const randomId = () => Math.random().toString(36).slice(2, 10);
@@ -144,6 +174,9 @@ const randomId = () => Math.random().toString(36).slice(2, 10);
 export function prepareChange(state: TripState, raw: unknown, meta: ChangeMeta): Prepared {
   const parsed = parseOps(raw);
   if (!parsed.ok) return parsed;
+  if (meta.planningWrites === false && parsed.ops.some(isPlanningEdit)) {
+    return { ok: false, issues: [{ index: -1, code: "invalid", message: "Planning updates are paused. Keep this change and try again later." }] };
+  }
   const ops = scrub(parsed.ops);
 
   let trip = state.trip;

@@ -8,7 +8,13 @@
 
 export type ItemKind = "stay" | "flight" | "transport" | "activity" | "food" | "other";
 
+export type Journey = import("zod").infer<typeof import("./schema").JourneySchema>;
+export type Stay = import("zod").infer<typeof import("./schema").StaySchema>;
+export type Estimate = import("zod").infer<typeof import("./schema").EstimateSchema>;
+export type PlanningRate = import("zod").infer<typeof import("./schema").PlanningRateSchema>;
+
 export interface When {
+  fold?: "earlier" | "later";
   /** Local date, "YYYY-MM-DD". */
   date: string;
   /** Local time, "HH:MM" (24h). Missing when only the day is known. */
@@ -107,6 +113,12 @@ export interface Comment {
 }
 
 export interface Item {
+  journey?: Journey;
+  stay?: Stay;
+  city?: string;
+  freeTime?: boolean;
+  stage?: "proposed" | "requested" | "todo" | "booked" | "cancelled";
+  sourceId?: string;
   id: string;
   /** Used for icons and sensible defaults; never something people must pick. */
   kind: ItemKind;
@@ -136,6 +148,12 @@ export interface Item {
 }
 
 export interface Todo {
+  due?: When;
+  dependsOn?: string[];
+  source?: string;
+  checkedOn?: string;
+  nextAction?: string;
+  sourceId?: string;
   id: string;
   text: string;
   done: boolean;
@@ -220,6 +238,12 @@ export interface PackEntry {
 }
 
 export interface Trip {
+  plannedCount?: number;
+  ptoDays?: number;
+  route?: string[];
+  planningFx?: PlanningRate[];
+  estimates?: Estimate[];
+  exclusions?: string;
   schema: 2;
   id: string;
   name: string;
