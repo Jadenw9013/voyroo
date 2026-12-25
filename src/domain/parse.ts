@@ -2,7 +2,7 @@ import * as chrono from "chrono-node";
 import { extractUrls } from "./links";
 import { parseExpenseAmount, roundMoney } from "./money";
 import { parsePackLine, type PackDraft } from "./packing";
-import { offsetOn, todayIn } from "./time";
+import { addDays, offsetOn, todayIn } from "./time";
 import type { ItemKind, Trip, When } from "./types";
 
 /*
@@ -33,6 +33,8 @@ export interface ExpenseDraft {
   title: string;
   amount: number;
   currency: string;
+  /** ¥ without a usable code or trip context. Require a choice before saving. */
+  ambiguousYen?: true;
   /** "paid by Ana", "Ana paid", "I paid"; else whoever is typing. */
   paidBy: string;
   /** Who shares it: everyone unless the line named people. */
@@ -70,10 +72,13 @@ const QUESTION =
 const CHANGE = /^(move|change|reschedule|push|shift|cancel|delete|remove|rename|update|swap|switch|replace|undo|mark|make|set)\b/i;
 
 const KIND_WORDS: [RegExp, ItemKind][] = [
-  [/\b(flight|fly|flying|airline|[A-Z]{2} ?\d{2,4})\b/, "flight"],
-  [/\b(shuttle|transfer|taxi|uber|bus|boat|ferry|lancha|tuk ?tuk|drive|pickup|pick-up|train|car rental|rental car)\b/i, "transport"],
-  [/\b(hotel|airbnb|hostel|lodge|guesthouse|posada|stay|check[- ]?in|resort|camping)\b/i, "stay"],
-  [/\b(dinner|lunch|breakfast|brunch|coffee|cafe|café|restaurant|drinks|bar|eat|food|tacos|pupusas|bakery|market)\b/i, "food"],
+  [/\b(?:train|rail|railway|high.speed rail|(?:ICE|TGV|AVE|IC|RE|G|D|K|Z|C)\s?\d{1,5})\b/i, "transport"],
+  [/\b(?:flight|fly|flying|airline)\b/i, "flight"],
+  [/\b[A-Z]{2} ?\d{2,4}\b/, "flight"],
+  [/\b(shuttle|transfer|taxi|uber|bus|boat|ferry|lancha|tuk ?tuk|drive|pickup|pick-up|(?:mini)?vans?|cars?|driver|car rental|rental car)\b/i, "transport"],
+  [/\b(hotel|airbnb|hostel|homestay|lodge|guesthouse|posada|stay|check[- ]?in|resort|camping)\b/i, "stay"],
+  [/\b(?:shopping|souvenirs?|street market|clothing market)\b/i, "activity"],
+  [/\b(dinner|lunch|breakfast|brunch|coffee|cafe|café|restaurant|drinks|bar|eat|food|tacos|pupusas|bakery|food market)\b/i, "food"],
 ];
 
 export function guessKind(text: string): ItemKind {
@@ -160,7 +165,7 @@ export function parseLine(input: string, ctx: ParseContext): Parsed {
   let guessedTime = false;
   if (c?.isCertain("hour")) {
     let h = c.get("hour")!;
-    if (!c.isCertain("meridiem") && !/\b(noon|midday|midnight)\b/.test(said)) {
+    if (!c.isCertain("meridiem") && !/\b(noon|midday|midnight|\d{2}:\d{2})\b/.test(said)) {
       guessedTime = h < 12;
       h = guessHour(h, text);
     }
@@ -185,7 +190,9 @@ export function parseLine(input: string, ctx: ParseContext): Parsed {
   const e = hit?.end;
   if (date && e) {
     const endDate = e.isCertain("day") || e.isCertain("weekday") ? `${e.get("year")}-${pad(e.get("month")!)}-${pad(e.get("day")!)}` : date;
-    end = { date: endDate, ...(e.isCertain("hour") ? { time: `${pad(e.get("hour")!)}:${pad(e.get("minute") ?? 0)}` } : {}) };
+    const finish = e.isCertain("hour") ? `${pad(e.get("hour")!)}:${pad(e.get("minute") ?? 0)}` : undefined;
+    const overnight = time && finish && finish < time && !e.isCertain("day") && !e.isCertain("weekday");
+    end = { date: overnight ? addDays(date, 1) : endDate, ...(finish ? { time: finish } : {}) };
   }
 
   let title = cleanTitle(rest);
@@ -233,7 +240,7 @@ const SYMBOLS: [string, string][] = [
 ];
 const DOLLARS = new Set(["USD", "CAD", "AUD", "NZD", "MXN", "SGD", "HKD", "BZD"]);
 /** Codes people type in lowercase ("420 gtq"). Others need capitals, so "split 40 all" isn't Albanian lek. */
-const COMMON = new Set(["usd", "eur", "gbp", "cad", "aud", "nzd", "mxn", "gtq", "crc", "jpy", "chf", "brl", "cop", "pen", "clp", "inr", "thb", "sgd", "hkd"]);
+const COMMON = new Set(["usd", "eur", "gbp", "cad", "aud", "nzd", "mxn", "gtq", "crc", "cny", "jpy", "chf", "brl", "cop", "pen", "clp", "inr", "thb", "sgd", "hkd"]);
 
 let codes: Set<string> | null = null;
 function isCode(code: string): boolean {
@@ -259,6 +266,8 @@ const EVERYONE = /^(all|everyone|everybody|evenly|equally|us|group)$/i;
 interface Found {
   amount: number;
   currency: string;
+  /** ¥ without a usable code or trip context. Require a choice before saving. */
+  ambiguousYen?: true;
   /** Where the amount and its currency sit in the line, to take them out of the title. */
   at: number;
   text: string;
@@ -272,23 +281,28 @@ function moneyIn(text: string, ctx: ParseContext, names: Set<string>): Found | n
   const code = (c: string | undefined) => {
     if (!c || names.has(c.toLowerCase())) return null;
     const up = c.toUpperCase();
+    if (up === "RMB") return "CNY";
     return (c === up || COMMON.has(c) || up === local || up === home) && isCode(up) ? up : null;
   };
   const found: (Found & { said: boolean })[] = [];
   for (const m of text.matchAll(MONEY)) {
     const [, symbol, s1 = "", before, s2 = "", num, s3 = "", after] = m;
     const bySymbol = symbol ? (symbol === "$" ? dollar : SYMBOLS.find(([s]) => s === symbol)![1]) : null;
-    const currency = bySymbol ?? code(before) ?? code(after);
+    const prefix = symbol && /\b(?:JPY|CNY|RMB)\s*$/i.exec(text.slice(0, m.index));
+    const explicit = code(before) ?? code(after) ?? (prefix ? code(prefix[0].trim()) : null);
+    const yuanOrYen = [local, home].find((unit) => unit === "CNY" || unit === "JPY");
+    const ambiguousYen = symbol === "¥" && !explicit && !yuanOrYen;
+    const currency = explicit ?? (symbol === "¥" ? yuanOrYen ?? "CNY" : bySymbol);
     const amount = parseExpenseAmount(num, currency ?? local, true);
     if (!(amount > 0)) continue;
     // Keep the words beside the number that weren't its currency ("for 420" keeps "for").
-    const lead = bySymbol ? symbol + s1 : currency && code(before) === currency ? before + s2 : "";
+    const lead = bySymbol ? (prefix ? prefix[0] : "") + symbol + s1 : currency && code(before) === currency ? before + s2 : "";
     const tail = currency && code(after) === currency ? s3 + after : "";
-    const at = m.index + (bySymbol ? 0 : before && !lead ? before.length + s2.length : 0);
-    found.push({ amount, currency: currency ?? local, at, text: lead + num + tail, said: !!currency });
+    const at = prefix ? prefix.index : m.index + (bySymbol ? 0 : before && !lead ? before.length + s2.length : 0);
+    found.push({ amount, ...(ambiguousYen ? { ambiguousYen: true } : {}), currency: currency ?? local, at, text: lead + num + tail, said: !!currency });
   }
   const best = found.find((f) => f.said) ?? found.sort((a, b) => b.amount - a.amount)[0];
-  return best ? { amount: roundMoney(best.amount, best.currency), currency: best.currency, at: best.at, text: best.text } : null;
+  return best ? { ...(best.ambiguousYen ? { ambiguousYen: true } : {}), amount: roundMoney(best.amount, best.currency), currency: best.currency, at: best.at, text: best.text } : null;
 }
 
 /** An expense line, or null if it isn't one: it needs an amount, and paid, split or spent. */
@@ -356,5 +370,5 @@ export function parseExpense(input: string, ctx: ParseContext): ExpenseDraft | n
   }
 
   const title = cleanTitle(rest.replace(/(^|\s)(paid|pay|pays|spent|expense)(?=\s)/gi, " ").replace(/\s(for|on)\s*$/i, " "));
-  return { title: title || "Expense", amount: money.amount, currency: money.currency, paidBy, among, date, unknown };
+  return { ...(money.ambiguousYen ? { ambiguousYen: true } : {}), title: title || "Expense", amount: money.amount, currency: money.currency, paidBy, among, date, unknown };
 }

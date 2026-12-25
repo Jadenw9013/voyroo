@@ -115,3 +115,83 @@ describe("conversational trip planning", () => {
     expect((await (await planner.GET()).json()).snapshot).toBeNull();
   });
 });
+
+import { sampleJourney } from "@/domain/planImport.fixture";
+import { reviewPlan } from "@/domain/planImport";
+import { reviewedValues } from "@/domain/planImportReview";
+import * as itinerary from "@/app/api/planner/itinerary/route";
+
+describe("reviewed itinerary boundaries", () => {
+  const imported = () => ({
+    id: crypto.randomUUID(), homeTz: "America/Los_Angeles", travelerName: "Sam",
+    reviewed: reviewedValues(reviewPlan(sampleJourney, { startDate:"2027-01-01", items:[] })),
+  });
+
+  it("retains the richer trip, limits membership to the creator and accepts a network retry once", async () => {
+    await writeAccount(account);
+    const body = imported();
+    const response = await create(post(body));
+    expect(response.status).toBe(200);
+    const saved = await response.json();
+    const state = await getStore().get(saved.id);
+    expect(state?.trip.people).toEqual(["Ana"]);
+    expect(state?.trip.items.every(i => i.who === "Ana")).toBe(true);
+    expect(state?.trip.plannedCount).toBe(7);
+    expect(state?.trip.todos.some(t => t.dependsOn?.length)).toBe(true);
+    expect(state?.trip.estimates).toHaveLength(13);
+    expect(state?.trip.items.filter(i => i.journey?.mode === "flight")).toHaveLength(4);
+    expect(await (await create(post(body))).json()).toMatchObject({ id:saved.id,passcode:null });
+    expect(await getStore().list()).toHaveLength(1);
+    expect(model).not.toHaveBeenCalled();
+  });
+  it("rejects invented travelers, invalid prices, invalid route times and cross-site saves before persistence", async () => {
+    const body = imported();
+    expect((await create(post(body,true))).status).toBe(403);
+    expect((await create(post({ ...body, reviewed: {...body.reviewed,people:["Ana","Kai"]} }))).status).toBe(400);
+    const cost = imported();
+    cost.reviewed.estimates[0].low = -1;
+    expect((await create(post(cost))).status).toBe(400);
+    const item = body.reviewed.items.find(i=>i.kind==="flight")!;
+    item.end!.tz = "Unknown/Zone";
+    expect((await create(post(body))).status).toBe(400);
+    expect(await getStore().list()).toEqual([]);
+  });
+  it("persists an unresolved account review without replacing the conversation or leaking it across accounts", async () => {
+    expect((await itinerary.GET()).status).toBe(401);
+    await writeAccount(account);
+    await planner.POST(post({snapshot:snapshot(),homeTz:"Europe/London"}));
+    const review = reviewPlan(sampleJourney,{startDate:"2027-01-01",items:[]});
+    review.rows[0].time = "29:87";
+    const value = { id: crypto.randomUUID(), source: sampleJourney + "\npassport: Z999911\npassword=sentinel\n4111 1111 1111 1111", name:"Ana", anchor:"2027-01-01", review, updated:2 };
+    expect((await itinerary.POST(post({ draft:value },true))).status).toBe(403);
+    expect((await itinerary.POST(post({ draft:value }))).status).toBe(200);
+    expect((await itinerary.POST(post({ draft:{ ...value,updated:1 } }))).status).toBe(409);
+    const synced = (await (await itinerary.GET()).json()).draft;
+    expect(synced.source).not.toMatch(/Z999911|sentinel|4111/);
+    expect(synced.review.rows[0].time).toEqual("29:87");
+    expect((await (await planner.GET()).json()).snapshot.draft.name).toBe("Birthday getaway");
+    await writeAccount({ ...account, id:"b".repeat(64) });
+    expect((await (await itinerary.GET()).json()).draft).toBeNull();
+    await writeAccount(account);
+    await itinerary.DELETE(new Request("http://localhost/api/planner/itinerary?id=" + value.id,{method:"DELETE"}));
+    expect((await (await itinerary.GET()).json()).draft).toBeNull();
+  });
+  it("detects a valid but incomplete provider result, preserves both source snippets and blocks a lossy classic save", async () => {
+    const pending = snapshot();
+    pending.messages = [{ role:"user", content:sampleJourney }];
+    const response = await planner.POST(post({snapshot:pending,homeTz:"Europe/London"}));
+    const next = (await response.json()).snapshot;
+    expect(next.recovery.dates).toEqual(["2027-04-14","2027-04-15"]);
+    expect(next.messages[0].content).toBe(sampleJourney);
+    expect(next.messages.at(-1).content).toContain("two training dates");
+    expect((await create(post({...saveBody(),snapshot:next}))).status).toBe(400);
+    expect(await getStore().list()).toEqual([]);
+  });
+  it("stops new writes independently of classic trip creation", async () => {
+    vi.stubEnv("VOYROO_PLANNING_WRITES","0");
+    try {
+      expect((await create(post(imported()))).status).toBe(503);
+      expect((await create(post(saveBody()))).status).toBe(200);
+    } finally { vi.unstubAllEnvs(); }
+  });
+});

@@ -29,6 +29,10 @@ export type PlannerDraft = z.infer<typeof PlannerDraftSchema>;
 export const PlannerMessageSchema = z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(6000) }).strict();
 export const PlannerSnapshotSchema = z.object({
   id: z.string().uuid(),
+  recovery: z.object({
+    message: z.number().int().min(0).max(39), dates: z.array(z.string().max(10)).max(200),
+    count: z.number().int().nonnegative(), messageText: z.string().max(300),
+  }).strict().optional(),
   messages: z.array(PlannerMessageSchema).max(40),
   draft: PlannerDraftSchema.nullable(),
   suggestions: z.array(z.string().max(180)).max(3),
@@ -77,5 +81,14 @@ export function plannerTrip(draft: PlannerDraft, args: { id: string; name: strin
       ...(item.placeName ? { place: { name: item.placeName } } : {}),
       ...(item.notes ? { notes: item.notes } : {}), who: args.name,
     })), todos: [],
+  };
+}
+
+/** The reviewed importer never crosses the model wire. New and conversational
+ * trips still use the same repository, creator check and saved Trip shape. */
+export function reviewedTrip(plan: import("./planImportReview").ReviewedPlan, args: { id: string; name: string; homeTz: string }): Trip {
+  return {
+    ...plan, schema: 2, id: args.id, people: [args.name], homeTz: args.homeTz,
+    items: plan.items.map(item => ({ ...item, who: args.name })),
   };
 }
