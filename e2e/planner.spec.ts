@@ -80,3 +80,44 @@ test("a failed planning request retains the message and can be retried", async (
   await expect(page.getByRole("log")).toContainText("What dates are you thinking");
   await expect(page.getByRole("log").getByText("I'm Ana. A birthday trip to Oaxaca.", { exact: true })).toHaveCount(1);
 });
+
+test("guest edits survive Back and sign-in, retry sync and resume on a second signed-in browser", async ({ page, context, browser }) => {
+  const source = "# Kyoto, Japan\nDay 1\n08:35 Garden walk\nDay 2\n12:00 Noodles";
+  const cookie = accountCookie("f".repeat(64));
+  await page.goto("/?new=1");
+  await page.getByRole("button", { name: "Paste an itinerary" }).click();
+  const sheet = page.getByRole("dialog", { name: "Paste an itinerary" });
+  await sheet.getByLabel("Your travel plan").fill(source);
+  await sheet.getByRole("button", { name: "Review 2 items" }).click();
+  await sheet.getByLabel("Your first name").fill("Ana");
+  await sheet.getByLabel("Title", { exact:true }).first().fill("Botanical garden");
+  await page.goto("/?all=1");
+  await page.goBack();
+  if (!await sheet.isVisible()) await page.getByRole("button",{ name:"Paste an itinerary" }).click();
+  await expect(sheet.getByLabel("Title", { exact:true }).first()).toHaveValue("Botanical garden");
+  // Only the identity provider boundary is simulated. Check that the real
+  // return URL and local hand-off restore the same edited mapping.
+  await page.route("**/api/auth/google?*", async route => {
+    await context.addCookies([cookie]);
+    const returnTo = new URL(route.request().url()).searchParams.get("returnTo")!;
+    await route.fulfill({ status:302, headers:{ location:returnTo } });
+  });
+  await sheet.getByRole("link", { name: /Sign in first/ }).click();
+  await page.waitForURL(/itinerary=1/);
+  await expect(sheet.getByLabel("Title", { exact:true }).first()).toHaveValue("Botanical garden");
+  await context.setOffline(true);
+  await sheet.getByRole("button", {name:"Save draft"}).click();
+  await expect(sheet.getByRole("alert")).toContainText("Couldn’t sync");
+  await expect(sheet.getByRole("status")).toContainText("Saved on this device");
+  await context.setOffline(false);
+  await sheet.getByRole("button", {name:"Save draft"}).click();
+  await expect(sheet.getByRole("status")).toContainText("Synced");
+  const second = await browser.newContext();
+  try {
+    await second.addCookies([cookie]);
+    const resumed = await second.newPage();
+    await resumed.goto("/?new=1");
+    await resumed.getByRole("button", { name: "Paste an itinerary" }).click();
+    await expect(resumed.getByLabel("Title", { exact:true }).first()).toHaveValue("Botanical garden");
+  } finally { await second.close(); }
+});

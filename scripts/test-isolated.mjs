@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 
 // Run via npm so its exact CLI is available on Windows and Linux without a shell.
 const commands = {
-  checks: [["run", "lint"], ["run", "typecheck"], ["test"]],
+  checks: [["run", "lint"], ["run", "typecheck"], ["test"], ["run", "planner:eval", "--", "--offline"]],
   browser: [["run", "e2e"]],
   production: [["run", "build"], ["exec", "--", "playwright", "test", "--config", "playwright.production.config.ts"]],
 };

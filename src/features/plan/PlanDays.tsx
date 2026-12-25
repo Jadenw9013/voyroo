@@ -4,8 +4,9 @@ import { useState } from "react";
 import { useClock } from "@/client/hooks";
 import type { View } from "@/client/router";
 import { useTrip } from "@/client/store";
-import { dayRows } from "@/domain/derive";
-import { formatDay, todayIn, weekday, monthDay } from "@/domain/time";
+import { dayCity } from "@/domain/journey";
+import { dayRows, tripToday } from "@/domain/derive";
+import { formatDay, weekday, monthDay } from "@/domain/time";
 import type { Item } from "@/domain/types";
 import { Icon } from "@/ui/Icon";
 import { btn, field, label } from "@/ui/kit";
@@ -48,8 +49,15 @@ export function PlanDays({ days, go }: { days: string[]; go: (view: View) => voi
 
 function Dates({ days, onPick }: { days: string[]; onPick: (date: string) => void }) {
   const { trip, syncedAt } = useTrip();
-  const today = todayIn(trip.tz, useClock(syncedAt));
+  const today = tripToday(trip, useClock(syncedAt));
+  const cities = [...new Set(trip.items.filter((i) => i.start && i.city && i.stage !== "cancelled").map((i) => i.city!))];
   return (
+    <>{cities.length > 1 && <nav aria-label="Jump to city" className="mb-3 flex flex-wrap gap-2">
+      {cities.map((city) => {
+        const date = days.find((d) => trip.items.some((i) => i.start?.date === d && i.city === city && i.stage !== "cancelled"));
+        return date ? <button key={city} type="button" className={btn.secondary} onClick={() => onPick(date)}>{city}</button> : null;
+      })}
+    </nav>}
     <ul className="divide-y divide-line">
       {days.map((date, index) => {
         const rows = dayRows(trip, date);
@@ -61,7 +69,7 @@ function Dates({ days, onPick }: { days: string[]; onPick: (date: string) => voi
                 <span className="display-heading text-xl text-ink">{monthDay(date)}</span>
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-base font-semibold">{date === today && "Today · "}Day {index + 1}</span>
+                <span className="block text-base font-semibold">{date === today && "Today · "}Day {index + 1} · {dayCity(trip, date) || formatDay(date)}</span>
                 <span className="block truncate text-base text-muted">{rows.length ? rows.map(rowTitle).join(" · ") : "Open day"}</span>
               </span>
               <Icon name="chevronRight" className="size-4 text-muted" />
@@ -69,7 +77,7 @@ function Dates({ days, onPick }: { days: string[]; onPick: (date: string) => voi
           </li>
         );
       })}
-    </ul>
+    </ul></>
   );
 }
 

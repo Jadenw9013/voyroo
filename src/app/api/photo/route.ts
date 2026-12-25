@@ -71,12 +71,12 @@ export async function GET(request: Request) {
     return new Response(photo.bytes as BodyInit, {
       headers: {
         "Content-Type": photo.type,
-        "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+        "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
       },
     });
   }
 
   // Over the limit: the real picture may come next time, so the stand-in isn't kept.
-  return fallback(limited ? "no-store" : "public, max-age=3600");
+  return fallback("no-store");
 }

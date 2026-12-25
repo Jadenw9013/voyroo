@@ -19,7 +19,9 @@ import { LegRow, useDayLegs } from "../travel/Travel";
 import { SyncLine } from "../SyncLine";
 import { DayWeatherLine, WeatherFootnote } from "../weather/DayWeather";
 import { BookingTools } from "./BookingFinder";
+import { dayCity, isLeg } from "@/domain/journey";
 import { PlanDays, ScheduleIdea } from "./PlanDays";
+import { OverviewLink } from "../planning/OverviewLink";
 import { PastePlan } from "./PastePlan";
 
 const SECTIONS: { id: PlanSection; label: string }[] = [
@@ -56,12 +58,17 @@ export function Plan({ section = "days", day, go }: { section?: PlanSection; day
       <header>
         <h1 className="display-heading text-4xl leading-tight sm:text-5xl">Plan</h1>
         <p className="mt-1 text-base wrap-anywhere text-muted">{trip.name}</p>
+        <OverviewLink go={go} />
       </header>
       <SectionNav label="Plan" items={SECTIONS} current={section} onPick={(id) => go({ tab: "plan", section: id })} />
 
       {section === "days" && (
         <section aria-label="Days" className="flex flex-col gap-6 sm:gap-8">
           <PlanDays days={days} go={go} />
+            <button type="button" onClick={() => setPasting(true)} className={`${btn.secondary} self-start`}>
+              <Icon name="plan" className="size-4" />
+              Paste a travel plan
+            </button>
           <BookingTools compact={trip.items.filter((item) => item.start).length > 1} />
           {trip.items.length === 0 && (
             <div className="flex flex-col gap-3">
@@ -89,10 +96,7 @@ export function Plan({ section = "days", day, go }: { section?: PlanSection; day
               <Icon name="plus" className="size-4" />
               Add a day ({formatDay(addDays(lastDay, 1))})
             </button>
-            <button type="button" onClick={() => setPasting(true)} className={`${btn.quiet} -ml-3`}>
-              <Icon name="plan" className="size-4" />
-              Paste a travel plan
-            </button>
+
           </div>
           <WeatherFootnote />
         </section>
@@ -174,10 +178,11 @@ export function Plan({ section = "days", day, go }: { section?: PlanSection; day
 function Day({ date, last, stay, onOpen, onAdd }: { date: string; last: boolean; stay?: Item | null; onOpen: (i: Item) => void; onAdd: () => void }) {
   const { trip } = useTrip();
   const rows = dayRows(trip, date);
+  const city = dayCity(trip, date);
   const legs = useDayLegs(date);
   const n = stay ? nightOf(stay, date) : null;
   return (
-    <section id={`day-${date}`} aria-labelledby={`day-${date}-title`} className="grid scroll-mt-16 content-start gap-3 border-t border-line-strong pt-5 xl:grid-cols-[13rem_minmax(0,1fr)] xl:gap-8">
+    <section id={`day-${date}`} aria-labelledby={`day-${date}-title`} className="grid scroll-mt-14 content-start gap-3 border-t border-line-strong pt-5 xl:grid-cols-[13rem_minmax(0,1fr)] xl:gap-8">
       <div className="flex min-w-0 flex-col gap-2 pb-2 xl:pb-0">
         <h2 id={`day-${date}-title`} tabIndex={-1}>
           <time dateTime={date} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 xl:flex-col">
@@ -185,13 +190,14 @@ function Day({ date, last, stay, onOpen, onAdd }: { date: string; last: boolean;
             <span className="display-heading text-4xl leading-none">{monthDay(date)}</span>
           </time>
         </h2>
+        {city && <p className="text-lg font-semibold wrap-anywhere text-accent">{city}</p>}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-base text-muted">
           {!last &&
             (stay ? (
               <span className="inline-flex min-w-0 items-center gap-1.5">
-                <Icon name="bed" className="size-4 shrink-0" />
+                <Icon name={isLeg(stay) ? "bus" : "bed"} className="size-4 shrink-0" />
                 <span className="min-w-0 wrap-anywhere">
-                  {stay.title}
+                  {isLeg(stay) && "In transit · "}{stay.title}
                   {n && n.of > 1 ? `, night ${n.night} of ${n.of}` : ""}
                 </span>
               </span>

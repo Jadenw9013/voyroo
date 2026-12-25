@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
+import { createOwnedTrip } from "@/server/creator";
 import { TripSchema } from "@/domain/schema";
 import type { Trip } from "@/domain/types";
-import { joinedTrips, newTripId, readAccount, storePasscode, writeSession } from "@/server/auth";
+import { joinedTrips, newTripId, readAccount, writeSession } from "@/server/auth";
 import { firstName, getStore, jsonError, rateLimit, readJson, sameSite } from "@/server/http";
 
 /** The trips this browser has joined. */
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
   if (trip.endDate < trip.startDate) return jsonError(400, "The trip ends before it starts.", { field: "endDate" });
 
   const account = await readAccount();
-  if (!(await getStore().create(trip, await storePasscode(b.passcode.trim(), trip.id, account?.id), account?.id))) return jsonError(409, "Try again.");
+  if (!(await createOwnedTrip(trip, b.passcode.trim(), account?.id))) return jsonError(409, "Try again.");
   await writeSession({ tripId: trip.id, name: me });
   return NextResponse.json({ ok: true, id: trip.id });
 }

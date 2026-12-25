@@ -2,7 +2,7 @@ import { forbidden } from "./discuss";
 import { applyOp, describeOp, OpError, touchesBooked, type Op, type OpErrorCode } from "./ops";
 import { packingProblems } from "./packing";
 import { OpSchema, TripSchema } from "./schema";
-import { instantOf } from "./time";
+import { instantOf, wallTimeIssue } from "./time";
 import type { Trip, TripState } from "./types";
 
 export interface ChangeEntry {
@@ -113,6 +113,17 @@ export function tripProblems(trip: Trip): string[] {
   for (const i of trip.items) {
     if (seen.has(i.id)) out.push(`Two items share the id "${i.id}".`);
     seen.add(i.id);
+    const { checkIn, checkOut } = i.stay ?? {};
+    if (checkIn || checkOut) {
+      for (const when of [checkIn, checkOut]) {
+        if (when && ((i.start && when.date < i.start.date) || (i.end && when.date > i.end.date))) out.push("Arrival and departure must be within the reserved stay.");
+        const warning = wallTimeIssue(when, i.start?.tz ?? trip.tz);
+        if (warning) out.push(warning);
+      }
+      const a = instantOf(checkIn ?? i.start, i.start?.tz ?? trip.tz);
+      const b = instantOf(checkOut ?? i.end, i.end?.tz ?? trip.tz);
+      if (a !== null && b !== null && a >= b) out.push("Check-out must follow arrival.");
+    }
     if (i.start && i.end) {
       const a = instantOf(i.start, trip.tz);
       const b = instantOf(i.end, trip.tz);

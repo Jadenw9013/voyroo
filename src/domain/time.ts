@@ -131,10 +131,43 @@ export function offsetOn(date: string, tz: string): number {
   return Math.round((Date.parse(`${date}T00:00:00Z`) - zonedInstant(date, "00:00", tz)) / 60_000);
 }
 
-/** When something happens, as epoch ms; null when only the day is known. */
+// Probe offsets on both sides of the local day, then round-trip each candidate.
+// This catches skipped and repeated hours (including 30-minute transitions).
+const candidates = new Map<string, number[]>();
+export function wallInstants(when: When, tripTz: string): number[] {
+  if (!when.time || !isDate(when.date) || !isTime(when.time)) return [];
+  const tz = when.tz ?? tripTz;
+  const key = `${tz}/${when.date}/${when.time}`;
+  const saved = candidates.get(key);
+  if (saved) return saved;
+  if (!formatters.has(tz) && !isZone(tz)) return [];
+  const clock = Date.parse(`${when.date}T${when.time}:00Z`);
+  const offsets = new Set([-1, 0, 1].map((delta) => offsetMinutes(clock + delta * 86400000, tz)));
+  const valid = [...offsets].map((offset) => clock - offset * 60000).filter((ms) => {
+    const actual = localParts(ms, tz);
+    return actual.date === when.date && actual.time === when.time;
+  }).sort((a, b) => a - b);
+  if (candidates.size >= 2048) candidates.clear();
+  candidates.set(key, valid);
+  return valid;
+}
+
+export function wallTimeIssue(when: When | null | undefined, tripTz: string): string | null {
+  if (!when?.time) return null;
+  const tz = when.tz ?? tripTz;
+  if (!formatters.has(tz) && !isZone(tz)) return "Choose a valid time zone.";
+  const valid = wallInstants(when, tripTz);
+  if (!valid.length) return `${when.time} does not exist on ${when.date} in ${tz}. Choose a different time.`;
+  if (valid.length > 1 && !when.fold) return `${when.time} happens twice in ${tz}. Choose the first or second occurrence.`;
+  return null;
+}
+
+/** Date-only, impossible or unresolved repeated wall times have no known instant. */
 export function instantOf(when: When | null | undefined, tripTz: string): number | null {
   if (!when?.time) return null;
-  return zonedInstant(when.date, when.time, when.tz ?? tripTz);
+  const valid = wallInstants(when, tripTz);
+  if (valid.length > 1 && !when.fold) return null;
+  return (when.fold === "later" ? valid.at(-1) : valid[0]) ?? null;
 }
 
 /** Today's date at the destination. */

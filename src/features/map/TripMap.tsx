@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
-import { hasCoords, locatable, roundCoord, stopsFor, unplaced, type LatLng, type Stop } from "@/domain/geo";
+import { groundLine, hasCoords, locatable, roundCoord, stopsFor, unplaced, type LatLng, type Stop } from "@/domain/geo";
 import { directionsUrl, itemPhotoUrl, mapsSearchUrl, routeUrl } from "@/domain/links";
 import { formatTime, weekday } from "@/domain/time";
-import type { Item, Trip } from "@/domain/types";
+import type { Item, Place, Trip } from "@/domain/types";
 import { tripDays } from "@/domain/derive";
 import type { View } from "@/client/router";
 import { useTrip } from "@/client/store";
@@ -32,12 +32,17 @@ export type MapVariant = "plan" | "day" | "item";
 const shortTime = (t: string) => formatTime(t).replace(":00 ", " ");
 
 function verb(s: Stop): string | null {
+  if (s.item.journey) return s.part === "end" ? "Arrive" : "Depart";
   if (s.part === "end") return s.item.kind === "stay" ? "Check out" : s.item.kind === "flight" ? "Land" : "Back from";
   if (s.part === "start" && s.item.kind === "stay") return "Check in";
   return null;
 }
 
-export const titleOf = (s: Stop) => (verb(s) ? `${verb(s)}: ${s.item.title}` : s.item.title);
+export function titleOf(s: Stop): string {
+  const action = verb(s);
+  const title = s.item.journey ? s.place?.name || s.item.title : s.item.title;
+  return action ? `${action}: ${title}` : title;
+}
 
 export function status(item: Item): { status: "booked" | "todo" | "maybe"; word: string } | null {
   if (item.maybe) return { status: "maybe", word: "Maybe" };
@@ -47,6 +52,7 @@ export function status(item: Item): { status: "booked" | "todo" | "maybe"; word:
 }
 
 export function whenWords(s: Stop, trip: Trip): string {
+  if (s.item.journey && !s.when) return "Time to confirm";
   if (s.part === "idea") return "Idea, no day yet";
   if (s.part === "night") return "Tonight";
   return whenLabel(s.when, trip);
@@ -62,9 +68,9 @@ function pinLabel(s: Stop, withDay: boolean): string {
 export function toPin(s: Stop, n: number | undefined, trip: Trip, withDay: boolean): MapPin {
   const st = status(s.item);
   return {
-    id: s.item.id,
-    lat: s.item.place!.lat!,
-    lng: s.item.place!.lng!,
+    id: s.key,
+    lat: s.place!.lat!,
+    lng: s.place!.lng!,
     kind: s.item.kind,
     label: pinLabel(s, withDay),
     // Starts with what the pill shows, so "click 10 AM Check out" works by voice too.
@@ -194,39 +200,31 @@ export function TripMap({ variant, go, day, itemId, fullScreen = false, onClose,
   const [selected, setSelected] = useState<string | null>(variant === "item" ? null : (itemId ?? null));
   const [group, setGroup] = useState<string[] | null>(null);
   const [picking, setPicking] = useState<string | null>(pickId ?? null);
-  const [addressFor, setAddressFor] = useState<Item | null>(null);
+  const [addressFor, setAddressFor] = useState<Stop | null>(null);
   const [full, setFull] = useState<{ day?: string; itemId?: string; pickId?: string } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const returnTo = useRef<HTMLElement | null>(null);
 
   const stops = useMemo<Stop[]>(() => {
-    if (variant === "item") {
-      const item = trip.items.find((i) => i.id === itemId);
-      return item ? [{ item, part: item.start ? "start" : "idea", when: item.start ?? null }] : [];
-    }
+    if (variant === "item") return stopsFor(trip).filter((s) => s.item.id === itemId);
     return stopsFor(trip, activeDay);
   }, [trip, variant, itemId, activeDay]);
 
-  const located = stops.filter((s) => hasCoords(s.item.place));
+  const located = stops.filter((s) => hasCoords(s.place));
   const pins = useMemo(() => located.map((s, i) => toPin(s, activeDay ? i + 1 : undefined, trip, !activeDay)), [located, activeDay, trip]);
   const frame = useMemo(() => {
     const onGround = pins.filter((p) => p.kind !== "flight");
     return onGround.length ? onGround : pins;
   }, [pins]);
-  const route = useMemo(() => {
-    if (!activeDay || pins.length < 2) return null;
-    const pts: [number, number][] = [];
-    for (const p of pins) if (!pts.length || pts.at(-1)![0] !== p.lng || pts.at(-1)![1] !== p.lat) pts.push([p.lng, p.lat]);
-    return pts.length > 1 ? pts : null;
-  }, [pins, activeDay]);
+  const route = useMemo(() => activeDay ? groundLine(stops) : null, [stops, activeDay]);
   const missing = variant === "item" ? [] : unplaced(stops);
-  const pickItem = picking ? trip.items.find((i) => i.id === picking) : null;
+  const pickItem = picking ? stops.find((s) => s.key === picking) : null;
   const wantMap = pins.length > 0 || !!pickItem;
   const { Canvas, failed, setFailed } = useLazyCanvas(box, wantMap);
 
-  const selectedStop = selected ? located.find((s) => s.item.id === selected) : undefined;
-  const groupStops = group ? located.filter((s) => group.includes(s.item.id)) : [];
+  const selectedStop = selected ? located.find((s) => s.key === selected) : undefined;
+  const groupStops = group ? located.filter((s) => group.includes(s.key)) : [];
 
   /** Whatever opened the card gets focus back when it closes. */
   const close = () => {
@@ -260,18 +258,18 @@ export function TripMap({ variant, go, day, itemId, fullScreen = false, onClose,
 
   const place = async (at: LatLng) => {
     if (!pickItem) return;
-    const r = await apply([{ op: "item.update", id: pickItem.id, set: { place: { lat: roundCoord(at.lat), lng: roundCoord(at.lng) } } }], { message: `Pinned ${pickItem.title} on the map` });
+    const r = await apply([{ op: "item.update", id: pickItem.item.id, set: stopPatch(pickItem, { lat: roundCoord(at.lat), lng: roundCoord(at.lng) }) }], { message: `Pinned ${pickItem.item.journey ? titleOf(pickItem) : pickItem.item.title} on the map` });
     if (r.ok) {
       setPicking(null);
-      setSelected(pickItem.id);
+      setSelected(pickItem.key);
     }
   };
 
-  const startPick = (item: Item) => {
+  const startPick = (stop: Stop) => {
     if (fullScreen) {
       setSelected(null);
-      setPicking(item.id);
-    } else setFull({ day: activeDay, pickId: item.id });
+      setPicking(stop.key);
+    } else setFull({ day: activeDay, pickId: stop.key });
   };
 
   // Full screen keeps the map big: what isn't on it yet folds into the list below it.
@@ -282,14 +280,14 @@ export function TripMap({ variant, go, day, itemId, fullScreen = false, onClose,
       </h3>
       <ul className="flex flex-col gap-1.5">
         {missing.map((s) => (
-          <MissingRow key={s.item.id} stop={s} notFound={backfill.notFound.has(s.item.id)} busy={backfill.busy} onAddress={() => setAddressFor(s.item)} onPin={() => startPick(s.item)} onOpen={() => go({ tab: "item", itemId: s.item.id })} />
+          <MissingRow key={s.key} stop={s} notFound={backfill.notFound.has(s.item.id)} busy={backfill.busy} onAddress={() => setAddressFor(s)} onPin={() => startPick(s)} onOpen={() => go({ tab: "item", itemId: s.item.id })} />
         ))}
       </ul>
     </section>
   );
 
   const placesWord = (n: number) => `${n} ${n === 1 ? "place" : "places"}`;
-  const googleRoute = activeDay ? routeUrl(stops.map((s) => s.item), trip) : null;
+  const googleRoute = activeDay && stops.every((s) => !s.item.journey && !s.item.maybe && s.item.kind !== "flight" && hasCoords(s.place)) ? routeUrl(stops.map((s) => s.item), trip) : null;
   const google = googleRoute ?? mapsSearchUrl(variant === "item" && selectedStop ? selectedStop.item.title : trip.destination);
   const title = variant === "day" && activeDay ? `${weekday(activeDay, true)}'s map` : variant === "item" ? "On the map" : "Trip map";
   const heightCls = fullScreen ? "min-h-0 flex-1" : variant === "item" ? "h-48" : tall ? "h-112 sm:h-128" : "h-72 sm:h-80";
@@ -372,7 +370,7 @@ export function TripMap({ variant, go, day, itemId, fullScreen = false, onClose,
               setSelected(null);
               setGroup(ids);
             }}
-            picking={pickItem ? { title: pickItem.title } : null}
+            picking={pickItem ? { title: titleOf(pickItem) } : null}
             onPick={place}
             onCancelPick={() => setPicking(null)}
             cooperative={!fullScreen}
@@ -408,7 +406,7 @@ export function TripMap({ variant, go, day, itemId, fullScreen = false, onClose,
 
       {variant === "item" && !pins.length && stops[0] && (
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => startPick(stops[0].item)} className={btn.secondary}>
+          <button type="button" onClick={() => startPick(stops[0])} className={btn.secondary}>
             <Icon name="pin" className="size-4" />
             Drop a pin on the map
           </button>
@@ -431,11 +429,11 @@ export function TripMap({ variant, go, day, itemId, fullScreen = false, onClose,
             {pins.length > 0 && (
               <ol aria-label="On the map" className="flex flex-col gap-1">
                 {located.map((s, i) => (
-                  <li key={s.item.id}>
+                  <li key={s.key}>
                     <button
                       type="button"
                       onClick={() => {
-                        choose(s.item.id);
+                        choose(s.key);
                         box.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
                       }}
                       className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 text-left hover:bg-sunken"
@@ -458,7 +456,7 @@ export function TripMap({ variant, go, day, itemId, fullScreen = false, onClose,
 
       {!fullScreen && missingList}
 
-      {addressFor && <AddressSheet item={addressFor} onClose={() => setAddressFor(null)} save={(set) => apply([{ op: "item.update", id: addressFor.id, set: { place: set } }], { message: `Saved where ${addressFor.title} is` })} />}
+      {addressFor && <AddressSheet item={{ ...addressFor.item, title: titleOf(addressFor), place: addressFor.place }} onClose={() => setAddressFor(null)} save={(set) => apply([{ op: "item.update", id: addressFor.item.id, set: stopPatch(addressFor, set) }], { message: `Saved where ${titleOf(addressFor)} is` })} />}
 
       {full && (
         <MapDialog onClose={() => setFull(null)}>
@@ -511,7 +509,7 @@ function CardShell({ title, onClose, children }: { title: ReactNode; onClose: ()
 export function PinCard({ stop, trip, onClose, onOpen, photo = (src) => src }: { stop: Stop; trip: Trip; onClose: () => void; onOpen: () => void; photo?: (src: string) => string }) {
   const item = stop.item;
   const st = status(item);
-  const dir = directionsUrl(item.place, trip);
+  const dir = directionsUrl(stop.place, trip);
   return (
     <CardShell title={titleOf(stop)} onClose={onClose}>
       <div className="flex gap-3">
@@ -519,7 +517,7 @@ export function PinCard({ stop, trip, onClose, onOpen, photo = (src) => src }: {
         <img src={photo(itemPhotoUrl(item, trip))} alt="" loading="lazy" className="cover-photo size-20 shrink-0 rounded-xl bg-sunken object-cover" />
         <div className="flex min-w-0 flex-col gap-1.5">
           <p className="text-sm text-muted">{whenWords(stop, trip)}</p>
-          {(item.place?.name || item.place?.address) && <p className="truncate text-sm">{item.place.address || item.place.name}</p>}
+          {(stop.place?.name || stop.place?.address) && <p className="wrap-anywhere">{stop.place.address || stop.place.name}</p>}
           {st && (
             <span>
               <StatusPill status={st.status} label={st.word} />
@@ -548,8 +546,8 @@ export function GroupCard({ stops, trip, onClose, onChoose }: { stops: Stop[]; t
     <CardShell title={`${stops.length} places here`} onClose={onClose}>
       <ul className="flex max-h-48 flex-col gap-1 overflow-y-auto">
         {stops.map((s) => (
-          <li key={s.item.id}>
-            <button type="button" onClick={() => onChoose(s.item.id)} className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-1 text-left hover:bg-sunken">
+          <li key={s.key}>
+            <button type="button" onClick={() => onChoose(s.key)} className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-1 text-left hover:bg-sunken">
               <KindChip kind={s.item.kind} size="sm" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold">{titleOf(s)}</span>
@@ -565,7 +563,7 @@ export function GroupCard({ stops, trip, onClose, onChoose }: { stops: Stop[]; t
 
 function MissingRow({ stop, notFound, busy, onAddress, onPin, onOpen }: { stop: Stop; notFound: boolean; busy: boolean; onAddress: () => void; onPin: () => void; onOpen: () => void }) {
   const { trip } = useTrip();
-  const p = stop.item.place;
+  const p = stop.place;
   const text = p?.address || p?.name;
   const why = !text && !p?.mapsUrl ? "No address yet" : notFound ? `Couldn't find “${text ?? "that link"}” on the map` : busy ? "Finding it on the map…" : `“${text ?? "Maps link"}” isn't on the map yet`;
   return (
@@ -592,7 +590,14 @@ function MissingRow({ stop, notFound, busy, onAddress, onPin, onOpen }: { stop: 
   );
 }
 
-function AddressSheet({ item, onClose, save }: { item: Item; onClose: () => void; save: (set: { address?: string | null; mapsUrl?: string | null }) => Promise<{ ok: boolean; error?: string }> }) {
+function stopPatch(stop: Stop, change: Place) {
+  const leg = stop.item.journey;
+  if (!leg) return { place: change };
+  const side = stop.part === "end" ? "destination" : "origin";
+  return { journey: { ...leg, [side]: { ...stop.place, ...change } } };
+}
+
+function AddressSheet({ item, onClose, save }: { item: Item; onClose: () => void; save: (set: Place) => Promise<{ ok: boolean; error?: string }> }) {
   const [value, setValue] = useState(item.place?.address ?? "");
   const [error, setError] = useState<string | null>(null);
   return (

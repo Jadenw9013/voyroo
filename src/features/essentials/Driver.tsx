@@ -1,6 +1,6 @@
 "use client";
 
-import { drivable, driverLines, driverPhrase, driverText } from "@/domain/essentials";
+import { drivable, driverLines, driverPhrase, driverPlace, driverText } from "@/domain/essentials";
 import { directionsUrl } from "@/domain/links";
 import type { Item } from "@/domain/types";
 import { useTrip } from "@/client/store";
@@ -14,17 +14,17 @@ import { Sheet } from "@/ui/Sheet";
 export function DriverSheet({ item, onClose }: { item: Item; onClose: () => void }) {
   const { trip } = useTrip();
   const copy = useCopy();
-  const phrase = driverPhrase(trip);
+  const phrase = driverPhrase({ tz: item.end?.tz ?? item.start?.tz ?? trip.tz });
   const { name, rest } = driverLines(item);
-  const dir = directionsUrl(item.place, trip);
+  const dir = directionsUrl(driverPlace(item), trip);
   return (
     <Sheet open onClose={onClose} title="Show to driver" wide>
       <div className="flex flex-col gap-4 pb-2">
         <div lang={phrase.lang} className="flex flex-col gap-3 rounded-2xl border-2 border-ink bg-surface p-5 text-ink">
           <p className="text-xl leading-snug font-bold sm:text-2xl">{phrase.please}</p>
-          <p className="text-3xl leading-tight font-bold break-words sm:text-4xl">{name}</p>
+          <p className="text-3xl leading-tight font-bold wrap-anywhere sm:text-4xl">{name}</p>
           {rest.map((line) => (
-            <p key={line} className="text-2xl leading-snug font-bold break-words sm:text-3xl">
+            <p key={line} className="text-2xl leading-snug font-bold wrap-anywhere sm:text-3xl">
               {line}
             </p>
           ))}

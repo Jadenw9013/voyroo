@@ -1,10 +1,12 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { rowVerb, type Row } from "@/domain/derive";
+import { rowTitle, type Row } from "@/domain/derive";
+import { dayNotes, isLeg, journeyDuration, modeLabel, rowPlace } from "@/domain/journey";
+import { JourneySummary } from "./travel/JourneySummary";
 import { liveComments } from "@/domain/discuss";
 import { isPost, itemPhotoUrl } from "@/domain/links";
-import { formatDay, formatTime, zoneName } from "@/domain/time";
+import { formatDay, formatDuration, formatTime, zoneName } from "@/domain/time";
 import type { Item, Trip, When } from "@/domain/types";
 import { useTrip } from "@/client/store";
 import { StatusPill } from "@/ui/badges";
@@ -25,20 +27,19 @@ export function whenLabel(when: When | null | undefined, trip: Pick<Trip, "tz">)
   return t ? `${formatDay(when.date)}, ${t}` : formatDay(when.date);
 }
 
-/** "Check out: Lumina" for end rows and check-ins, else the title. */
-export function rowTitle(row: Row): string {
-  const verb = rowVerb(row);
-  return verb ? `${verb}: ${row.item.title}` : row.item.title;
-}
+export { rowTitle };
 
 /** Booking status and the number of posts, links and comments. */
 export function Marks({ item }: { item: Item }) {
   const links = (item.links ?? []).filter((l) => !isPost(l.kind)).length;
   const posts = (item.links ?? []).length - links;
   const comments = liveComments(item).length;
-  if (!item.booking && !item.maybe && !links && !posts && !comments) return null;
+  if (item.stage === "cancelled") return <span className="font-semibold text-todo">Canceled</span>;
+  if (!item.booking && !item.maybe && !links && !posts && !comments && !item.stage) return null;
   return (
     <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+      {!item.booking && item.stage === "proposed" && <span className="font-semibold text-muted">Proposed</span>}
+      {item.stage === "requested" && item.booking?.state !== "booked" && <span className="font-semibold text-todo">Quote requested</span>}
       {item.booking?.state === "booked" && <StatusPill status="booked" plain />}
       {item.booking?.state === "todo" && <StatusPill status="todo" plain />}
       {item.maybe && <StatusPill status="maybe" plain />}
@@ -77,28 +78,58 @@ export function ItemRow({ row, item, onOpen, footer }: { row?: Row; item: Item; 
   const when = row ? row.when : item.start;
   const zone = when?.time && when.tz && when.tz !== trip.tz ? zoneName(when.tz).replace(/ Time$/, "") : null;
   const title = row ? rowTitle(row) : item.title;
-  const place = item.place?.name || item.place?.address;
   const ending = row?.part === "end";
+  const place = rowPlace(item, ending);
+  const notes = row && !ending ? dayNotes(trip, item.id) : undefined;
+  const leg = isLeg(item);
+  const transfer = item.journey?.transfer;
+  const service = item.journey?.service;
+  const duration = leg ? journeyDuration(item, trip.tz) : null;
+  const after = item.journey?.afterId ? trip.items.find((i) => i.id === item.journey?.afterId) : undefined;
+  const expanded = row && !ending && (leg || item.notes || item.place?.address || item.stay?.unit || item.checklist?.length);
   // A check-out repeats a stay that already has its picture: a quiet tile instead.
   const src = ending || !PICTURED.has(item.kind) ? null : itemPhotoUrl(item, trip);
 
   return (
     <li className={`relative ${justChanged.has(item.id) ? "just-changed" : ""}`}>
+      {row?.gapMinutes && <p className="pt-2 text-base text-muted">{formatDuration(row.gapMinutes)} between plans</p>}
+      {notes?.connection && <p className="pt-2 text-base font-semibold text-accent">{formatDuration(notes.connection.minutes)} connection · {notes.connection.from.journey?.service ?? notes.connection.from.title}</p>}
+      {notes?.warnings.map((message, i) => <p key={i} className="pt-2 text-base font-semibold wrap-anywhere text-todo">{message}</p>)}
       <button type="button" onClick={onOpen} data-scheduled={row ? "" : undefined} className="itinerary-stop min-h-16 w-full py-3.5 text-left hover:bg-sunken focus-visible:-outline-offset-3 sm:px-2 sm:py-4">
         {row && (
           <span className="itinerary-stop-time flex min-w-0 flex-wrap items-baseline gap-x-2 text-lg leading-tight">
-            {when?.time ? <time dateTime={when.time} className="font-semibold whitespace-nowrap text-ink">{formatTime(when.time)}</time> : <span className="font-semibold text-muted">Anytime</span>}
+            {when?.time ? <time dateTime={when.time} className="font-semibold whitespace-nowrap text-ink">{formatTime(when.time)}</time> : <span className="font-semibold text-muted">{after ? "After arrival" : leg || item.kind === "stay" || item.booking ? "Time TBD" : "Anytime"}</span>}
             {zone && <span className="text-base leading-snug wrap-anywhere text-muted">{zone}</span>}
           </span>
         )}
-        <span className="itinerary-stop-media"><StopMedia kind={item.kind} src={src} /></span>
+        <span className="itinerary-stop-media"><StopMedia kind={item.kind} mode={item.journey?.mode} src={src} /></span>
         <span className="itinerary-stop-info flex min-w-0 flex-col items-start gap-1 wrap-anywhere">
-          <span className="text-lg leading-snug font-bold sm:text-xl">{title}</span>
-          {place && !ending && <span className="text-base leading-snug text-muted">{place}</span>}
+          <span className="text-lg leading-snug font-bold [word-break:keep-all] sm:text-xl">{title}</span>
+          {row && !ending && item.end?.time && !leg && item.end.date === row.when.date && <span className="tnum text-base font-semibold">Until {timeLabel(item.end, trip)}</span>}
+          {leg && !ending && <span className="text-base font-semibold text-accent">{[item.journey ? modeLabel[item.journey.mode] : "", item.journey?.service && !title.includes(item.journey.service) ? item.journey.service : "", duration, when?.time && when.time < "07:00" ? "Early departure" : ""].filter(Boolean).join(" · ")}</span>}
+          {ending && service && !title.includes(service) && <span className="text-base font-semibold text-accent">{service}</span>}
+          {place && !title.includes(place) && (!ending || leg) && <span className="text-base leading-snug text-muted" title={!ending && !item.journey && item.kind === "flight" ? "Destination" : undefined}>{place}</span>}
+          {after && !ending && <span className="text-base text-muted">After {after.journey?.service || after.title}</span>}
+          {!ending && item.journey?.target && <span className="text-base">Target arrival · {timeLabel(item.journey.target, trip) ?? formatDay(item.journey.target.date)}</span>}
+          {!ending && item.journey?.pickup && <span className="text-base font-semibold">Pickup · {item.journey.pickup}</span>}
+          {!ending && transfer && transfer.replace(/^\d{1,2}:\d\d\s+/, "").trim() !== title && <span className="text-base text-muted">{transfer}</span>}
           {!ending && <Marks item={item} />}
         </span>
         <Icon name="chevronRight" className="itinerary-stop-toggle size-5 text-muted" />
       </button>
+      {expanded && <details className="group -mt-2 ml-[3.25rem] min-w-0 pb-2 sm:ml-[3.75rem] @xl:ml-[11.5rem]">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-base font-semibold text-accent [&::-webkit-details-marker]:hidden">
+          <Icon name="chevronDown" className="size-4 group-open:rotate-180" />
+          {leg ? "Journey details" : "Details"}<span className="sr-only"> for {title}</span>
+        </summary>
+        <div className="flex flex-col gap-2 border-l border-line-strong pb-3 pl-4 wrap-anywhere">
+          {leg && <JourneySummary item={item} trip={trip} />}
+          {!leg && item.place?.address && <p>{item.place.address}</p>}
+          {item.stay?.unit && <p>{item.stay.unit}</p>}
+          {item.notes && <p className="whitespace-pre-line">{item.notes}</p>}
+          {item.checklist?.filter((task) => !task.done).map((task) => <p key={task.id}>{task.text}</p>)}
+        </div>
+      </details>}
       {footer}
     </li>
   );

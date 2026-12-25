@@ -7,11 +7,11 @@ const nextConfig: NextConfig = {
   // The floating dev badge sits on top of the phone bottom bar.
   devIndicators: false,
   async headers() {
-    return [{ source: "/p/:path*", headers: [
+    return ["/p/:path*", "/r/:path*"].map(source => ({ source, headers: [
       { key: "Cache-Control", value: "private, no-store, max-age=0" },
       { key: "Referrer-Policy", value: "no-referrer" },
       { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
-    ] }];
+    ] }));
   },
   // The passphrase page is gone; old links land on the trip.
   async redirects() {

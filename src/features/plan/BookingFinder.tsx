@@ -15,6 +15,7 @@ import { whenLabel } from "../shared";
 
 export function BookingTools({ compact = false }: { compact?: boolean }) {
   const heading = useId();
+  const { trip } = useTrip();
   const [expanded, setExpanded] = useState(!compact);
   return (
     <section aria-labelledby={heading} className="@container">
@@ -33,6 +34,7 @@ export function BookingTools({ compact = false }: { compact?: boolean }) {
         <ul className="mt-3 grid divide-y divide-line border-t border-line @[42rem]:grid-cols-2 @[42rem]:divide-x @[42rem]:divide-y-0">
           <li className="min-w-0"><BookingImport showDetails /></li>
           <li className="min-w-0"><OfflineBookings /></li>
+          {trip.items.some((i) => i.start && !i.maybe && i.stage !== "cancelled") && <li className="min-w-0 @[42rem]:col-span-2 @[42rem]:border-t @[42rem]:border-line"><OfflineBookings calendar /></li>}
         </ul>
       ) : <p className="text-base text-muted">Import an email or save bookings offline.</p>}
     </section>
@@ -44,7 +46,9 @@ const normalize = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "")
 function matches(item: Item, terms: string[]) {
   const fields = [
     item.title, item.kind, KIND_LABEL[item.kind], item.place?.name, item.place?.address,
-    item.booking?.source, item.booking?.confirmation, item.booking?.by,
+    item.booking?.source, item.booking?.confirmation, item.booking?.by, item.city, item.stay?.unit,
+    item.journey?.service, item.journey?.pickup, item.journey?.origin?.name, item.journey?.destination?.name,
+    item.journey?.origin?.address, item.journey?.destination?.address, item.journey?.departureTerminal, item.journey?.arrivalTerminal,
     item.start?.date, item.start && formatDay(item.start.date),
     item.end?.date, item.end && formatDay(item.end.date),
   ];

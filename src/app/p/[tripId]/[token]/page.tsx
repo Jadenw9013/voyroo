@@ -5,11 +5,13 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { previewTrip } from "@/server/preview";
 import { getRouteCache, lookupRoutes } from "@/server/routing";
-import { dayRows, ideas, nightOf, nowNext, phase, rowVerb, stayOn, tripDays, type Row } from "@/domain/derive";
+import { dayCity, dayNotes, endpoint, endpointName, isLeg, isPlanned, rowPlace } from "@/domain/journey";
+import { JourneySummary } from "@/features/travel/JourneySummary";
+import { dayRows, ideas, nightOf, nowNext, phase, rowTitle, stayOn, tripDays, tripToday, type Row } from "@/domain/derive";
 import { drivable, emergencyLines, ESSENTIAL_FIELDS } from "@/domain/essentials";
 import { directionsUrl, instagramUrl, itemPhotoUrl, mapsLink, postInfo, telUrl, tripCoverUrl, whatsappUrl } from "@/domain/links";
 import { dayLegs, describeLeg, routeKeys } from "@/domain/travel";
-import { daysBetween, formatDay, formatDuration, formatTime, monthDay, todayIn, tripDates, weekday, zoneName } from "@/domain/time";
+import { daysBetween, formatDay, formatDuration, formatTime, monthDay, tripDates, weekday, zoneName } from "@/domain/time";
 import type { Essentials, Item, Trip, When } from "@/domain/types";
 import type { TempUnit } from "@/domain/weather";
 import { actionClass } from "@/ui/action";
@@ -41,9 +43,9 @@ export default async function PreviewPage({ params }: { params: Promise<{ tripId
   const { tripId, token } = await params;
   const state = await previewTrip(tripId, token);
   if (!state) notFound();
-  const { trip, travelers, tempUnit, readAt: now } = state;
+  const { trip, tempUnit, readAt: now } = state;
   const access = { tripId, token };
-  const today = todayIn(trip.tz, now);
+  const today = tripToday(trip, now);
   const when = phase(trip, now);
   const days = tripDays(trip);
   const saved = ideas(trip);
@@ -73,7 +75,6 @@ export default async function PreviewPage({ params }: { params: Promise<{ tripId
             <h1 id="guide-title" className="display-heading shared-guide-title wrap-anywhere">{trip.name}</h1>
             <p className="text-lg leading-snug text-muted">
               {tripDates(trip)}
-              {travelers > 0 && <span className="block text-base">{travelers} {travelers === 1 ? "person" : "people"} going</span>}
             </p>
             <TripSlideshow slides={presentation(trip, now, access)} />
           </div>
@@ -215,7 +216,6 @@ function timeWords(when: When | null | undefined, trip: Trip): string | null {
   return when.tz && when.tz !== trip.tz ? `${formatTime(when.time)} ${zoneName(when.tz).replace(/ Time$/, "")}` : formatTime(when.time);
 }
 
-const rowTitle = (row: Row) => (rowVerb(row) ? `${rowVerb(row)}: ${row.item.title}` : row.item.title);
 
 function statusOf(item: Item) {
   if (item.booking?.state === "booked") return <StatusPill status="booked" plain />;
@@ -227,7 +227,7 @@ function statusOf(item: Item) {
 function Upcoming({ trip, today, now, when }: { trip: Trip; today: string; now: number; when: "before" | "during" }) {
   const day = when === "during" ? today : trip.startDate;
   const nn = when === "during" ? nowNext(trip, now) : null;
-  const first = dayRows(trip, day).find((r) => r.at !== null && !r.item.maybe) ?? null;
+  const first = dayRows(trip, day).find((r) => r.at !== null && isPlanned(r.item)) ?? null;
   const row = nn ? (nn.now ?? nn.next) : first;
   const label = nn?.now ? "Now" : nn?.next ? (nn.next.when.date !== day ? `Next · ${formatDay(nn.next.when.date)}` : "Next") : "First up";
   const until = when === "before" ? (daysBetween(today, trip.startDate) === 1 ? "tomorrow" : `in ${daysBetween(today, trip.startDate)} days`) : !nn?.now && nn?.minutesToNext != null && nn.minutesToNext >= 0 ? `in ${formatDuration(nn.minutesToNext)}` : null;
@@ -249,13 +249,13 @@ function Upcoming({ trip, today, now, when }: { trip: Trip; today: string; now: 
 
 function Ticket({ trip, row, label, until }: { trip: Trip; row: Row; label: string; until: string | null }) {
   const item = row.item;
-  const place = item.place?.address || item.place?.name;
-  const dir = item.kind !== "flight" && (row.part === "start" || item.kind === "stay") ? directionsUrl(item.place, trip) : null;
+  const place = endpointName(item, row.part);
+  const dir = directionsUrl(endpoint(item, row.part), trip);
   const c = item.contact;
   const zone = row.when.tz && row.when.tz !== trip.tz ? zoneName(row.when.tz) : null;
   return (
     <div className="border-l-2 border-accent bg-ticket text-on-ticket">
-      <a href={`#item-${item.id}`} className="grid gap-3 px-4 py-5 hover:underline hover:underline-offset-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] sm:items-center sm:gap-6 sm:px-6">
+      <a href={`#item-${item.id}${row.part === "end" ? "-end" : ""}`} className="grid gap-3 px-4 py-5 hover:underline hover:underline-offset-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] sm:items-center sm:gap-6 sm:px-6">
         <span className="flex flex-col items-start gap-1">
           <span className="flex flex-wrap items-baseline gap-x-2 text-base font-semibold">
             <span>{label}</span>
@@ -266,7 +266,7 @@ function Ticket({ trip, row, label, until }: { trip: Trip; row: Row; label: stri
         </span>
         <span className="flex min-w-0 flex-col gap-1">
           <span className="text-2xl leading-snug font-bold wrap-anywhere">{rowTitle(row)}</span>
-          {place && <span className="text-base wrap-anywhere">{place}</span>}
+          {place && !rowTitle(row).includes(place) && <span className="text-base wrap-anywhere">{place}</span>}
         </span>
       </a>
       {(dir || c?.phone || c?.whatsapp || (row.part === "start" && drivable(item))) && (
@@ -301,7 +301,7 @@ function Tonight({ trip, stay, day }: { trip: Trip; stay: Item; day: string }) {
   return (
     <section aria-labelledby="tonight-title" className="flex flex-col gap-2 border-b border-line pb-5">
       <h3 id="tonight-title" className="text-lg font-bold">
-        Tonight
+        Tonight{isLeg(stay) && " · In transit"}
         {n && n.of > 1 && <span className="font-semibold text-muted">, night {n.night} of {n.of}</span>}
       </h3>
       <a href={`#item-${stay.id}`} className="flex items-start gap-3 py-2 hover:bg-sunken">
@@ -318,6 +318,7 @@ function Tonight({ trip, stay, day }: { trip: Trip; stay: Item; day: string }) {
 
 function Day({ trip, date, today, last, legs, access, unit }: { trip: Trip; date: string; today: string; last: boolean; legs: Map<string, Shown>; access: Access; unit: TempUnit }) {
   const rows = dayRows(trip, date);
+  const city = dayCity(trip, date);
   const stay = last ? null : stayOn(trip, date);
   const n = stay ? nightOf(stay, date) : null;
   return (
@@ -330,11 +331,12 @@ function Day({ trip, date, today, last, legs, access, unit }: { trip: Trip; date
           </time>
           {date === today && <span className="text-base font-semibold text-accent">Today</span>}
         </h3>
+        {city && <p className="text-lg font-semibold wrap-anywhere text-accent">{city}</p>}
         {stay && (
           <p className="flex items-start gap-2 text-base leading-relaxed text-muted">
-            <Icon name="bed" className="mt-1 size-5 shrink-0" />
+            <Icon name={isLeg(stay) ? "bus" : "bed"} className="mt-1 size-5 shrink-0" />
             <span className="min-w-0 wrap-anywhere">
-              {stay.title}
+              {isLeg(stay) && "In transit · "}{stay.title}
               {n && n.of > 1 ? `, night ${n.night} of ${n.of}` : ""}
             </span>
           </p>
@@ -374,23 +376,29 @@ function FragmentRow({ leg, children }: { leg?: Shown; children: ReactNode }) {
 function Stop({ trip, item, row, access }: { trip: Trip; item: Item; row?: Row; access: Access }) {
   const ending = row?.part === "end";
   const zone = row?.when.time && row.when.tz && row.when.tz !== trip.tz ? zoneName(row.when.tz).replace(/ Time$/, "") : null;
-  const place = item.place?.name || item.place?.address;
+  const place = rowPlace(item, ending);
+  const notes = !ending && row ? dayNotes(trip, item.id) : undefined;
   const status = ending ? null : statusOf(item);
   const stopClass = "itinerary-stop min-h-16 py-3.5 hover:bg-sunken focus-visible:-outline-offset-3 sm:px-2 sm:py-4";
   const summary = (
     <>
       {row && (
         <span className="itinerary-stop-time flex min-w-0 flex-wrap items-baseline gap-x-2 text-lg leading-tight">
-          {row.when.time ? <time dateTime={row.when.time} className="font-semibold whitespace-nowrap text-ink">{formatTime(row.when.time)}</time> : <span className="font-semibold text-muted">Anytime</span>}
+          {row.when.time ? <time dateTime={row.when.time} className="font-semibold whitespace-nowrap text-ink">{formatTime(row.when.time)}</time> : <span className="font-semibold text-muted">{item.journey?.afterId ? "After arrival" : isLeg(item) || item.kind === "stay" || item.booking ? "Time TBD" : "Anytime"}</span>}
           {zone && <span className="text-base leading-snug wrap-anywhere text-muted">{zone}</span>}
         </span>
       )}
       <span className="itinerary-stop-media">
-        <StopMedia kind={item.kind} src={ending ? null : withAccess(itemPhotoUrl(item, trip), access)} />
+        <StopMedia kind={item.kind} mode={item.journey?.mode} src={ending ? null : withAccess(itemPhotoUrl(item, trip), access)} />
       </span>
       <span className="itinerary-stop-info flex min-w-0 flex-col items-start gap-1 wrap-anywhere">
-        <span className="text-lg leading-snug font-bold sm:text-xl">{row ? rowTitle(row) : item.title}</span>
-        {place && !ending && <span className="text-base leading-snug text-muted">{place}</span>}
+        <span className="text-lg leading-snug font-bold [word-break:keep-all] sm:text-xl">{row ? rowTitle(row) : item.title}</span>
+        {ending && item.journey?.service && <span className="text-base font-semibold text-accent">{item.journey.service}</span>}
+        {place && !(row ? rowTitle(row) : item.title).includes(place) && (!ending || isLeg(item)) && <span className="text-base leading-snug text-muted" title={!ending && !item.journey && item.kind === "flight" ? "Destination" : undefined}>{place}</span>}
+        {row && !ending && item.end?.time && !isLeg(item) && item.end.date === row.when.date && <span className="tnum text-base">Until {timeWords(item.end, trip)}</span>}
+        {row?.gapMinutes && <span className="text-base text-muted">{formatDuration(row.gapMinutes)} between plans</span>}
+        {notes?.connection && <span className="text-base font-semibold text-accent">{formatDuration(notes.connection.minutes)} connection</span>}
+        {notes?.warnings.map((message, i) => <span key={i} className="text-base text-todo">{message}</span>)}
         {status && <span className="mt-1">{status}</span>}
       </span>
       <Icon name={ending ? "chevronRight" : "chevronDown"} className="itinerary-stop-toggle size-5 text-ink group-open:rotate-180 print:hidden" />
@@ -399,7 +407,7 @@ function Stop({ trip, item, row, access }: { trip: Trip; item: Item; row?: Row; 
   // A check-out or landing is the same stop as its start: it reads in the day, and unfolds there.
   if (ending) {
     return (
-      <li>
+      <li id={`item-${item.id}-end`}>
         <a href={`#item-${item.id}`} data-scheduled="" className={stopClass}>
           {summary}
         </a>
@@ -421,6 +429,7 @@ function Stop({ trip, item, row, access }: { trip: Trip; item: Item; row?: Row; 
               <img src={withAccess(itemPhotoUrl(item, trip), access)} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />
             </span>
           )}
+          <JourneySummary item={item} trip={trip} />
           <Actions trip={trip} item={item} part={row?.part ?? "idea"} />
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-base leading-relaxed wrap-anywhere [&>dt]:font-semibold">
             <dt className="text-muted">When</dt>
@@ -483,8 +492,9 @@ function Stop({ trip, item, row, access }: { trip: Trip; item: Item; row?: Row; 
 
 /** What you can do with a stop, in words. Only what this page may show: no codes, no emails. */
 function Actions({ trip, item, part }: { trip: Trip; item: Item; part: Row["part"] | "idea" }) {
-  const dir = item.kind !== "flight" && (part === "start" || part === "idea" || item.kind === "stay") ? directionsUrl(item.place, trip) : null;
-  const map = !dir ? mapsLink(item.place, trip) : null;
+  const place = endpoint(item, part === "end" ? "end" : "start");
+  const dir = directionsUrl(place, trip);
+  const map = !dir ? mapsLink(place, trip) : null;
   const c = item.contact;
   const b = item.booking;
   const links: ReactNode[] = [];

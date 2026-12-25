@@ -10,6 +10,7 @@ import { assistantModel, errorMessage, googleProvider, isMock, SETTINGS } from "
 import { googleAttribution, groundingDataParts } from "./grounding";
 import { buildInstructions, type SharedLocation } from "./prompt";
 import { buildTools } from "./tools";
+import { moveResponse } from "./plannerMove";
 
 /*
  * One assistant turn. The model may look things up (Maps, Search, a pasted
@@ -75,13 +76,14 @@ export async function handleChat(request: Request, tripId: string): Promise<Resp
   const messages = sanitize(parsed.body.messages);
   if (!messages) return jsonError(400, "Nothing to send.");
 
-  const model = isMock() ? (await import("./mock")).mockModel() : assistantModel();
-  if (!model) return jsonError(503, "The assistant isn't set up on this site yet: it needs a GEMINI_API_KEY. Everything else works.");
-
   const store = getStore();
   const state = await store.get(tripId);
   if (!state) return jsonError(404, "No such trip.");
   const trip = state.trip;
+  const move = await moveResponse(messages.at(-1)!, trip, store, session.name);
+  if (move) return move;
+  const model = isMock() ? (await import("./mock")).mockModel() : assistantModel();
+  if (!model) return jsonError(503, "The assistant isn't set up on this site yet: it needs a GEMINI_API_KEY. Everything else works.");
 
   const ctx = parsed.body.context && typeof parsed.body.context === "object" ? (parsed.body.context as Record<string, unknown>) : {};
   const day = typeof ctx.day === "string" && isDate(ctx.day) && ctx.day >= trip.startDate && ctx.day <= trip.endDate ? ctx.day : null;

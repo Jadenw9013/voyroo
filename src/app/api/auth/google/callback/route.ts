@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { decodeSession, unseal, writeAccount } from "@/server/auth";
+import { verifyGuestCreator } from "@/server/creator";
 import { getStore } from "@/server/db";
 import { GOOGLE_HANDSHAKE_COOKIE, googleClient, googleConfigured, safeReturnTo, type GoogleHandshake } from "@/server/google";
 
@@ -33,6 +34,7 @@ export async function GET(request: Request) {
       const session = decodeSession(cookie.value, tripId);
       if (session && !session.accountId) {
         await getStore().rememberTrip(account.id, tripId, session.name);
+        await verifyGuestCreator(tripId, account.id);
         // Once linked, this guest cookie must not be claimed by another account.
         jar.set(cookie.name, "", { path: "/", maxAge: 0 });
       }

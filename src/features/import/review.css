@@ -1,0 +1,54 @@
+dialog:has(.review-workspace) {
+  width: min(64rem, 100%);
+  background: var(--surface);
+}
+.review-workspace, .review-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.review-workspace summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--accent);
+}
+.review-workspace summary::after { content: "+"; font-size: 1.3rem; }
+.review-workspace details[open] > summary::after { content: "−"; }
+.review-workspace :is(input, textarea, select, label, fieldset) { min-width: 0; max-width: 100%; }
+.review-workspace input[type=radio], .review-workspace input[type=checkbox] { accent-color: var(--accent); width: 1.15rem; height: 1.15rem; }
+.review-group {
+  padding: 0.8125rem 0;
+  font-size: 1.175rem;
+  line-height: 1.35;
+  font-weight: 700;
+  border-bottom: 2px solid var(--line-strong);
+}
+.review-entry {
+  display: grid;
+  min-width: 0;
+  gap: 0.5rem;
+  padding-block: 0.875rem;
+  border-bottom: 1px solid var(--line);
+  scroll-margin: 1rem;
+}
+.review-source { min-width: 0; color: var(--muted); white-space: pre-wrap; }
+.review-pair { display: grid; gap: 0.75rem; min-width: 0; }
+@media (min-width: 32rem) {
+  .review-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 48rem) {
+  dialog:has(.review-workspace) { width: min(64rem, calc(100% - 2rem)); }
+  .review-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 1.5rem; padding-block: 1.25rem; }
+  .review-source { padding-right: 1.5rem; border-right: 1px solid var(--line); }
+  .review-source span:first-child { margin-bottom: 0.35rem; }
+}
+@media (max-height: 34rem) {
+  dialog:has(.review-workspace) > div { display: block; overflow: auto; }
+}

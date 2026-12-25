@@ -6,8 +6,12 @@ import { newId } from "@/domain/ids";
 import { classifyLink, directionsUrl, extractUrls, hasContact, instagramUrl, isPost, itemPhotoUrl, mailUrl, mapsLink, telUrl, whatsappUrl } from "@/domain/links";
 import type { Op } from "@/domain/ops";
 import type { ItemPatchT } from "@/domain/schema";
-import { formatDay, zoneName } from "@/domain/time";
-import type { Booking, Contact, Item, ItemKind, Link, Place, When } from "@/domain/types";
+import { formatDay, instantOf, isZone, wallTimeIssue, zoneName } from "@/domain/time";
+import { isLeg, dayNotes, endpoint } from "@/domain/journey";
+import { JourneySummary } from "../travel/JourneySummary";
+import { ClockCheck, ZoneField } from "./LocalClock";
+import { JourneyFields, journeyProblem } from "./JourneyFields";
+import type { Booking, Contact, Item, ItemKind, Journey, Link, Place, When } from "@/domain/types";
 import type { View } from "@/client/router";
 import { useTrip } from "@/client/store";
 import { Avatar, KindChip } from "@/ui/badges";
@@ -26,7 +30,7 @@ import { PostGrid, thumbSrc } from "../posts/Posts";
 import { Marks, timeLabel, whenLabel } from "../shared";
 import { FromPrevious } from "../travel/Travel";
 
-type EditKind = "title" | "when" | "where" | "booking" | "contact" | "menu" | "delete" | null;
+type EditKind = "title" | "when" | "journey" | "where" | "booking" | "contact" | "menu" | "delete" | null;
 
 /** An item's own page: everything about it, and every way to act on it, in one place. */
 export function ItemPage({ itemId, back, go }: { itemId: string; back: () => void; go: (v: View) => void }) {
@@ -51,7 +55,8 @@ export function ItemPage({ itemId, back, go }: { itemId: string; back: () => voi
   const update = (set: ItemPatchT, message?: string) => apply([{ op: "item.update", id: item.id, set }], { message });
   const c = item.contact;
   const b = item.booking;
-  const dir = directionsUrl(item.place, trip);
+  const dir = directionsUrl(endpoint(item, "start"), trip);
+  const schedule = dayNotes(trip, item.id);
   const posts = (item.links ?? []).filter((l) => isPost(l.kind)).map((link) => ({ link, item }));
   const coverLink = posts.length ? undefined : item.links?.find((l) => l.image);
   const coverUrl = posts.length ? undefined : coverLink ? thumbSrc(trip.id, item.id, coverLink.id) : itemPhotoUrl(item, trip, 0);
@@ -114,7 +119,7 @@ export function ItemPage({ itemId, back, go }: { itemId: string; back: () => voi
         <Section title="When" onEdit={() => setEdit("when")}>
           {item.start ? (
             <p className="text-base">
-              {whenLabel(item.start, trip)}
+              {item.kind === "stay" && <span className="text-muted">First night </span>}{whenLabel(item.start, trip)}
               {item.end && (
                 <>
                   <br />
@@ -124,13 +129,24 @@ export function ItemPage({ itemId, back, go }: { itemId: string; back: () => voi
                   {item.start.tz && item.start.tz !== trip.tz && item.end.time && !(item.end.tz && item.end.tz !== trip.tz) && ` ${zoneName(trip.tz)}`}
                 </>
               )}
+              {item.stay?.checkIn && <><br /><strong>Planned arrival</strong> · {whenLabel(item.stay.checkIn, trip)}</>}
+              {item.stay?.checkOut && <><br /><strong>Planned departure</strong> · {whenLabel(item.stay.checkOut, trip)}</>}
             </p>
           ) : (
             <Empty onClick={() => setEdit("when")}>Not on a day yet. Pick one</Empty>
           )}
         </Section>
 
-        <Section title="Where" onEdit={() => setEdit("where")}>
+        {isLeg(item) && <Section title="Journey" onEdit={() => setEdit("journey")}>
+          {schedule?.connection && <button type="button" className="min-h-11 text-left font-semibold text-accent" onClick={() => go({ tab: "item", itemId: schedule.connection!.from.id })}>
+            {schedule.connection.minutes} min connection from {schedule.connection.from.title}
+          </button>}
+          {schedule?.warnings.map((message) => <p role="status" key={message} className="mb-2 font-semibold text-todo">{message}</p>)}
+          <JourneySummary item={item} trip={trip} onOpen={(next) => go({ tab: "item", itemId: next.id })} />
+          {item.journey && <TripMap variant="item" itemId={item.id} go={go} />}
+        </Section>}
+
+        <Section title={item.journey ? "Additional location" : "Where"} onEdit={() => setEdit("where")}>
           {item.place?.name || item.place?.address || item.place?.mapsUrl ? (
             <div className="flex flex-col gap-3">
               <div className="flex flex-col gap-1">
@@ -141,7 +157,7 @@ export function ItemPage({ itemId, back, go }: { itemId: string; back: () => voi
                   </button>
                 )}
               </div>
-              <TripMap variant="item" itemId={item.id} go={go} />
+              {!item.journey && <TripMap variant="item" itemId={item.id} go={go} />}
               <div className="flex flex-wrap items-center gap-4">
                 {mapsLink(item.place, trip) && (
                   <a href={mapsLink(item.place, trip)!} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 font-semibold text-accent">
@@ -159,7 +175,20 @@ export function ItemPage({ itemId, back, go }: { itemId: string; back: () => voi
         <FromPrevious item={item} onOpen={(i) => go({ tab: "item", itemId: i.id })} />
 
         <Section title="Reservation" onEdit={() => setEdit("booking")}>
-          <BookingState item={item} onSet={(state) => update(state === null ? { booking: null } : { booking: { state } })} />
+          {item.stage !== "cancelled" && <BookingState item={item} onSet={(state) => update({
+            booking: state === null ? null : { state }, ...(item.stage ? { stage: state ?? "proposed" } : {}),
+          })} />}
+          <div className="mt-3 flex flex-wrap gap-2">
+            {item.stage === "cancelled" ? (
+              <button type="button" className={btn.secondary} onClick={() => update({ stage: b?.state ?? "proposed" })}>Restore to itinerary</button>
+            ) : <>
+              {b?.state !== "booked" && <button type="button" className={btn.secondary} aria-pressed={item.stage === "requested"} onClick={() => update({ stage: item.stage === "requested" ? b?.state ?? "proposed" : "requested" })}>
+                {item.stage === "requested" ? "Quote requested · Undo" : "Mark quote requested"}
+              </button>}
+              <button type="button" className={btn.quiet} onClick={() => update({ stage: "cancelled" }, "Moved to canceled plans in To-do")}>Mark canceled</button>
+            </>}
+          </div>
+          <p className="mt-1 text-base text-muted">These labels update the plan only. Contact the provider to book or cancel. Record payments in Expenses.</p>
           {b && (b.source || b.confirmation || b.url || b.price || b.by || b.note) && (
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-base">
               {b.source && <><dt className="text-muted">Booked through</dt><dd className="min-w-0 break-words font-semibold">{b.source}</dd></>}
@@ -234,6 +263,7 @@ export function ItemPage({ itemId, back, go }: { itemId: string; back: () => voi
       {!idea && votes}
 
       {edit === "title" && <TitleSheet item={item} onClose={() => setEdit(null)} />}
+      {edit === "journey" && <JourneySheet item={item} onClose={() => setEdit(null)} />}
       {edit === "when" && <WhenSheet item={item} onClose={() => setEdit(null)} />}
       {edit === "where" && <PlaceSheet item={item} onClose={() => setEdit(null)} />}
       {edit === "booking" && <BookingSheet item={item} onClose={() => setEdit(null)} />}
@@ -258,6 +288,7 @@ export function ItemPage({ itemId, back, go }: { itemId: string; back: () => voi
                 const copyOf: Item = { ...structuredClone(item), id: newId("i"), title: `${item.title} (copy)`.slice(0, 200) };
                 delete copyOf.booking;
                 // A copy starts its own conversation: votes and comments stay with the original.
+                delete copyOf.sourceId;
                 delete copyOf.reactions;
                 delete copyOf.comments;
                 void apply([{ op: "item.add", item: copyOf }], { message: "Duplicated" }).then((r) => r.ok && go({ tab: "item", itemId: copyOf.id }));
@@ -281,7 +312,7 @@ function ItemActions({ item, dir, onCopy, onAsk }: { item: Item; dir: string | n
   const [marking, setMarking] = useState(false);
   const c = item.contact;
   const b = item.booking;
-  const canDrive = item.kind !== "flight";
+  const canDrive = item.kind !== "flight" || !!item.journey?.destination;
   return (
     <div className="flex flex-col items-start gap-2">
       <div className="flex flex-wrap gap-2">
@@ -651,7 +682,7 @@ function EditSheet({ title, onClose, onSave, children }: { title: string; onClos
         className="flex flex-col gap-4 pt-1"
       >
         {children}
-        {error && <p className="text-base font-semibold text-danger">{error}</p>}
+        {error && <p role="alert" className="text-base font-semibold text-danger">{error}</p>}
         {confirm && (
           <div className="flex flex-col gap-2 rounded-xl bg-todo-soft p-3">
             <p className="text-base font-semibold text-todo">{confirm}</p>
@@ -698,6 +729,8 @@ function useSave(item: Item) {
 function TitleSheet({ item, onClose }: { item: Item; onClose: () => void }) {
   const save = useSave(item);
   const [title, setTitle] = useState(item.title);
+  const [city, setCity] = useState(item.city ?? "");
+  const [freeTime, setFreeTime] = useState(!!item.freeTime);
   const [kind, setKind] = useState<ItemKind>(item.kind);
   const kinds: [ItemKind, string][] = [
     ["activity", "Activity"],
@@ -708,7 +741,7 @@ function TitleSheet({ item, onClose }: { item: Item; onClose: () => void }) {
     ["other", "Other"],
   ];
   return (
-    <EditSheet title="Name" onClose={onClose} onSave={(ok) => save(diff(item, { title: title.trim() || item.title, kind }), ok)}>
+    <EditSheet title="Name" onClose={onClose} onSave={(ok) => save(diff(item, { title: title.trim() || item.title, kind, city: city.trim(), freeTime: kind === "activity" || kind === "other" ? freeTime || undefined : undefined }), ok)}>
       <label className={label}>
         Name
         <input data-autofocus value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} className={field} />
@@ -723,8 +756,30 @@ function TitleSheet({ item, onClose }: { item: Item; onClose: () => void }) {
           ))}
         </select>
       </label>
+      <label className={label}>City or area
+        <input className={field} value={city} maxLength={200} onChange={(event) => setCity(event.target.value)} />
+      </label>
+      {(kind === "activity" || kind === "other") && <label className="flex min-h-11 items-center gap-2 text-base">
+        <input type="checkbox" className="size-5 accent-accent" checked={freeTime} onChange={(event) => setFreeTime(event.target.checked)} />
+        Keep this time free
+      </label>}
     </EditSheet>
   );
+}
+
+function JourneySheet({ item, onClose }: { item: Item; onClose: () => void }) {
+  const { trip } = useTrip();
+  const save = useSave(item);
+  const [journey, change] = useState<Journey>(item.journey ?? {
+    mode: item.kind === "flight" ? "flight" : "other",
+    origin: endpoint(item, "start"), destination: endpoint(item, "end"),
+  });
+  return <EditSheet title="Journey" onClose={onClose} onSave={async (ok) => {
+    const issue = journeyProblem(journey, trip);
+    return issue ?? save(diff(item, { journey }), ok);
+  }}>
+    <JourneyFields item={item} trip={trip} value={journey} change={change} />
+  </EditSheet>;
 }
 
 function WhenSheet({ item, onClose }: { item: Item; onClose: () => void }) {
@@ -735,47 +790,70 @@ function WhenSheet({ item, onClose }: { item: Item; onClose: () => void }) {
   const [sTime, setSTime] = useState(item.start?.time ?? "");
   const [eDate, setEDate] = useState(item.end?.date ?? "");
   const [eTime, setETime] = useState(item.end?.time ?? "");
-  const [tz, setTz] = useState(item.start?.tz ?? "");
-  const zones = [...new Set([trip.tz, trip.homeTz, item.start?.tz, item.end?.tz].filter((z): z is string => !!z))];
-  const when = (date: string, time: string, zone: string): When | null => (date ? { date, ...(time ? { time } : {}), ...(zone && zone !== trip.tz && time ? { tz: zone } : {}) } : null);
+  const [tz, setTz] = useState(item.start?.tz ?? trip.tz);
+  const [endTz, setEndTz] = useState(item.end?.tz ?? trip.tz);
+  const [fold, setFold] = useState(item.start?.fold);
+  const [endFold, setEndFold] = useState(item.end?.fold);
+  const [checkIn, setCheckIn] = useState(item.stay?.checkIn);
+  const [checkOut, setCheckOut] = useState(item.stay?.checkOut);
+  const zones = [trip.tz, trip.homeTz, item.start?.tz, item.end?.tz];
+  const when = (date: string, time: string, zone: string, occurrence?: When["fold"]): When | null => date ? {
+    date, ...(time ? { time } : {}), ...(zone !== trip.tz || isLeg(item) ? { tz: zone } : {}),
+    ...(time && occurrence ? { fold: occurrence } : {}),
+  } : null;
+  const start = when(sDate, sTime, tz, fold);
+  const end = when(eDate || (eTime ? sDate : ""), eTime, endTz, endFold);
   const endLabel = item.kind === "stay" ? "Check out" : item.kind === "flight" ? "Lands" : "Ends";
   return (
     <EditSheet
       title="When"
       onClose={onClose}
       onSave={(ok) => {
-        const start = when(sDate, sTime, tz);
-        const end = when(eDate || (eTime ? sDate : ""), eTime, item.end?.tz ?? (item.kind === "flight" ? "" : tz));
-        return save(diff(item, { start, end: start ? end : null }), ok);
+        if ((start && !isZone(tz)) || (end && !isZone(endTz))) return Promise.resolve("Choose a valid local time zone.");
+        const issue = wallTimeIssue(start, trip.tz) ?? wallTimeIssue(end, trip.tz);
+        if (issue) return Promise.resolve(issue);
+        const patch = { start, end: start ? end : null };
+        if (item.kind !== "stay" || !(checkIn || checkOut || item.stay?.checkIn || item.stay?.checkOut)) return save(diff(item, patch), ok);
+        const actual = { checkIn: start ? checkIn : undefined, checkOut: start ? checkOut : undefined };
+        for (const point of [actual.checkIn, actual.checkOut]) {
+          if (!point) continue;
+          if (!point.date || !point.time || !isZone(point.tz ?? trip.tz)) return Promise.resolve("Set the date, time and zone for each planned visit, or clear it.");
+          const issue = wallTimeIssue(point, trip.tz);
+          if (issue) return Promise.resolve(issue);
+          if (point.date < sDate || (end && point.date > end.date)) return Promise.resolve("Keep planned arrival and departure within the reservation dates.");
+        }
+        const from = actual.checkIn ?? start;
+        const to = actual.checkOut ?? end;
+        const a = instantOf(from, trip.tz);
+        const b = instantOf(to, trip.tz);
+        if (from && to && (from.date > to.date || (a !== null && b !== null && a >= b))) return Promise.resolve("Plan your departure after your arrival.");
+        const stay = { ...item.stay, ...actual };
+        return save(diff(item, { ...patch, stay: Object.values(stay).some((x) => x != null) ? stay : undefined }), ok);
       }}
     >
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm font-semibold text-muted">{item.kind === "stay" ? "Check in" : "Starts"}</legend>
+        <legend className="mb-1 text-sm font-semibold text-muted">{item.kind === "stay" ? "First night of reservation" : "Starts"}</legend>
         <div className="grid grid-cols-2 gap-2">
-          <input type="date" value={sDate} onChange={(e) => setSDate(e.target.value)} aria-label="Day" list="trip-days" className={field} />
-          <input type="time" value={sTime} onChange={(e) => setSTime(e.target.value)} aria-label="Time" className={field} />
+          <input type="date" value={sDate} onChange={(e) => { setSDate(e.target.value); setFold(undefined); }} aria-label="Day" list="trip-days" className={field} />
+          <input type="time" value={sTime} onChange={(e) => { setSTime(e.target.value); setFold(undefined); }} aria-label="Time" className={field} />
         </div>
       </fieldset>
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-semibold text-muted">{endLabel} (optional)</legend>
         <div className="grid grid-cols-2 gap-2">
-          <input type="date" value={eDate} onChange={(e) => setEDate(e.target.value)} aria-label={`${endLabel} day`} className={field} />
-          <input type="time" value={eTime} onChange={(e) => setETime(e.target.value)} aria-label={`${endLabel} time`} className={field} />
+          <input type="date" value={eDate} onChange={(e) => { setEDate(e.target.value); setEndFold(undefined); }} aria-label={`${endLabel} day`} className={field} />
+          <input type="time" value={eTime} onChange={(e) => { setETime(e.target.value); setEndFold(undefined); }} aria-label={`${endLabel} time`} className={field} />
         </div>
       </fieldset>
-      {zones.length > 1 && (
-        <label className={label}>
-          Time zone of the start time
-          <select value={tz || trip.tz} onChange={(e) => setTz(e.target.value)} className={field}>
-            {zones.map((z) => (
-              <option key={z} value={z}>
-                {zoneName(z)}
-                {z === trip.tz ? ` (${trip.destination})` : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      <ZoneField title="Start time zone" value={tz} change={(zone) => { setTz(zone); setFold(undefined); }} common={zones} />
+      <ClockCheck title="Start" when={start} tz={trip.tz} onPick={setFold} />
+      {(end || isLeg(item)) && <ZoneField title="End time zone" value={endTz} change={(zone) => { setEndTz(zone); setEndFold(undefined); }} common={zones} />}
+      <ClockCheck title="End" when={end} tz={trip.tz} onPick={setEndFold} />
+      {item.kind === "stay" && start && <>
+        <p className="mt-2 text-base text-muted">Arriving after midnight or leaving early? Add your own times without changing the nights reserved.</p>
+        <VisitTime title="Planned arrival" value={checkIn} onChange={setCheckIn} booked={start} zone={tz} />
+        <VisitTime title="Planned departure" value={checkOut} onChange={setCheckOut} booked={end ?? start} zone={endTz} />
+      </>}
       <datalist id="trip-days">
         {days.map((d) => (
           <option key={d} value={d}>
@@ -786,6 +864,24 @@ function WhenSheet({ item, onClose }: { item: Item; onClose: () => void }) {
       <p className="text-sm text-muted">Leave the time empty if it isn&apos;t known yet. Clear the day to move it to ideas.</p>
     </EditSheet>
   );
+}
+
+function VisitTime({ title, value, onChange, booked, zone }: {
+  title: string; value?: When; onChange: (when?: When) => void; booked: When; zone: string;
+}) {
+  const { trip } = useTrip();
+  const edit = (patch: Partial<When>) => onChange({ ...value!, fold: undefined, ...patch });
+  if (!value) return <button type="button" className={btn.secondary} onClick={() => onChange({ date: booked.date, tz: zone })}>Add {title.toLowerCase()}</button>;
+  return <fieldset className="flex min-w-0 flex-col gap-2 border-t border-line pt-2">
+    <legend className="pr-3 text-base font-bold">{title}</legend>
+    <div className="grid min-w-0 grid-cols-2 gap-2">
+      <input aria-label={title + " date"} type="date" className={field} value={value.date} onChange={(e) => edit({ date: e.target.value })} />
+      <input aria-label={title + " time"} type="time" className={field} value={value.time ?? ""} onChange={(e) => edit({ time: e.target.value })} />
+    </div>
+    <ZoneField title={title + " zone"} value={value.tz ?? trip.tz} change={(tz) => edit({ tz })} common={[zone, trip.tz]} />
+    <ClockCheck title={title} when={value} tz={trip.tz} onPick={(fold) => edit({ fold })} />
+    <button className={btn.quiet} type="button" onClick={() => onChange()}>Clear {title.toLowerCase()}</button>
+  </fieldset>;
 }
 
 function PlaceSheet({ item, onClose }: { item: Item; onClose: () => void }) {
@@ -941,7 +1037,7 @@ function DeleteSheet({ item, onClose, onDeleted }: { item: Item; onClose: () => 
       <div className="flex flex-col gap-4 pt-1">
         {booked && <p className="rounded-xl bg-todo-soft p-3 text-base font-semibold text-todo">This is booked. Cancel it with whoever it&apos;s booked with too.</p>}
         <p className="text-base text-muted">You can undo this right after, or later from Trip, Activity.</p>
-        {error && <p className="text-base font-semibold text-danger">{error}</p>}
+        {error && <p role="alert" className="text-base font-semibold text-danger">{error}</p>}
         <div className="flex gap-2">
           <button
             type="button"

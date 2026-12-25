@@ -23,6 +23,7 @@ import { ACCOUNT_COOKIE, cookieName, decodeSession, encodeSession, joinedTrips, 
 import { GOOGLE_HANDSHAKE_COOKIE, safeReturnTo } from "./google";
 import { setStoreForTests, getStore } from "./db";
 import { MemoryBackend, TripStore } from "./store";
+import { POST as createTrip } from "@/app/api/trips/route";
 import { GET as start } from "@/app/api/auth/google/route";
 import { GET as callback } from "@/app/api/auth/google/callback/route";
 import { POST as logout } from "@/app/api/account/logout/route";
@@ -119,6 +120,27 @@ describe("Google accounts and trip access", () => {
     oauth.verifyIdToken.mockResolvedValue({ getPayload: () => ({ sub: "1", email: "a@example.com", email_verified: true, nonce: "wrong" }) });
     expect((await callback(request())).headers.get("location")).toContain("auth=failed");
     expect(jar.has(ACCOUNT_COOKIE)).toBe(false);
+  });
+
+  it("links only a new guest creator to verified ownership, never a matching member or a legacy guest", async () => {
+    const create = async (name: string) => {
+      const result = await createTrip(new Request("http://localhost/api/trips", {
+        method: "POST", body: JSON.stringify({ name, me: "Ana", passcode: "four", startDate: "2028-05-02", endDate: "2028-05-05", tz: "UTC" }),
+      }));
+      expect(result.status).toBe(200);
+      return (await result.json()).id as string;
+    };
+    const ours = await create("Ours"), other = await create("Other");
+    const stolen = jar.get(`creator_${ours}`)!;
+    jar.set(`creator_${other}`, stolen);
+    await writeSession({ tripId: "guatemala", name: "Ana" });
+    await callback(request());
+    expect(await readAccount()).not.toBeNull();
+    expect(await getStore().owner(ours)).toBe((await readAccount())!.id);
+    expect(await getStore().owner(other)).toBeNull();
+    expect(await getStore().owner("guatemala")).toBeNull();
+    expect(jar.get(`creator_${ours}`)).toBe("");
+    expect(await readSession(other)).toMatchObject({ name: "Ana" });
   });
 
   it("links guest trips once, and restores them with only the account cookie", async () => {

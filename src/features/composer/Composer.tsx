@@ -6,8 +6,9 @@ import { newId } from "@/domain/ids";
 import { classifyLink, postInfo } from "@/domain/links";
 import type { Op } from "@/domain/ops";
 import { parseLine, type Draft, type ExpenseDraft } from "@/domain/parse";
-import { addDays, formatDay, formatTime } from "@/domain/time";
-import type { Item, ItemKind, Link } from "@/domain/types";
+import { isZone, wallTimeIssue, addDays, formatDay, formatTime } from "@/domain/time";
+import { ClockCheck, ZoneField } from "../item/LocalClock";
+import type { Item, ItemKind, Link, When } from "@/domain/types";
 import { useClock } from "@/client/hooks";
 import { useTrip } from "@/client/store";
 import { KindChip } from "@/ui/badges";
@@ -241,6 +242,10 @@ function ItemPreview({ draft, kindHint, onDone, onAsk }: { draft: Draft; kindHin
   const [timeEdit, setTime] = useState<string>();
   const [endDayEdit, setEndDay] = useState<string>();
   const [endTimeEdit, setEndTime] = useState<string>();
+  const [departZone, setDepartZone] = useState<string>();
+  const [arriveZone, setArriveZone] = useState<string>();
+  const [firstFold, setFirstFold] = useState<When["fold"]>();
+  const [lastFold, setLastFold] = useState<When["fold"]>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -249,9 +254,14 @@ function ItemPreview({ draft, kindHint, onDone, onAsk }: { draft: Draft; kindHin
   const time = timeEdit ?? draft.start?.time ?? "";
   const endDay = endDayEdit ?? draft.end?.date ?? (kind === "stay" && day ? addDays(day, 1) : "");
   const endTime = endTimeEdit ?? draft.end?.time ?? "";
-  const start = day ? { date: day, ...(time ? { time } : {}), ...(draft.start?.tz ? { tz: draft.start.tz } : {}) } : null;
+  const travel = kind === "flight" || kind === "transport";
+  const startZone = travel ? departZone ?? draft.start?.tz ?? trip.tz : draft.start?.tz;
+  const endZone = travel ? arriveZone ?? draft.end?.tz ?? trip.tz : draft.end?.tz;
+  const start: When | null = day ? { date: day, ...(time ? { time } : {}), ...(startZone ? { tz: startZone } : {}), ...(time && firstFold ? { fold: firstFold } : {}) } : null;
+  const end: When | null = start && endDay ? { date: endDay, ...(endTime ? { time: endTime } : {}), ...(endZone ? { tz: endZone } : {}), ...(endTime && lastFold ? { fold: lastFold } : {}) } : null;
+  const badZone = travel && start && (!isZone(startZone ?? "") || (end && !isZone(endZone ?? "")));
   const outsideTrip = !!day && (day < trip.startDate || day > trip.endDate || (!!endDay && endDay > trip.endDate));
-  const canAdd = !!title.trim() && !busy;
+  const canAdd = !!title.trim() && !busy && !badZone && !wallTimeIssue(start, trip.tz) && !wallTimeIssue(end, trip.tz);
 
   async function add() {
     if (!canAdd) return;
@@ -261,7 +271,7 @@ function ItemPreview({ draft, kindHint, onDone, onAsk }: { draft: Draft; kindHin
       kind,
       title: title.trim(),
       ...(start ? { start } : {}),
-      ...(endDay && start ? { end: { date: endDay, ...(endTime ? { time: endTime } : {}), ...(draft.end?.tz ? { tz: draft.end.tz } : {}) } } : {}),
+      ...(end ? { end } : {}),
       ...(draft.placeName ? { place: { name: draft.placeName } } : {}),
       ...(booking !== "none" ? { booking: { state: booking, ...(bookingSource.trim() ? { source: bookingSource.trim() } : {}), ...(booking === "booked" && confirmation.trim() ? { confirmation: confirmation.trim() } : {}) } } : {}),
     };
@@ -325,7 +335,7 @@ function ItemPreview({ draft, kindHint, onDone, onAsk }: { draft: Draft; kindHin
           </label>
           <label className="flex flex-col gap-1 text-sm font-semibold text-muted">
             {kind === "stay" ? "Check-out date" : "End date"}
-            <input type="date" value={endDay} min={day} onChange={(e) => setEndDay(e.target.value)} className={field} />
+            <input type="date" value={endDay} min={travel ? undefined : day} onChange={(e) => setEndDay(e.target.value)} className={field} />
           </label>
           {endDay && <label className="flex flex-col gap-1 text-sm font-semibold text-muted">
             {kind === "stay" ? "Check-out time" : "End time"}
@@ -333,6 +343,14 @@ function ItemPreview({ draft, kindHint, onDone, onAsk }: { draft: Draft; kindHin
           </label>}
         </div>
       )}
+      {travel && start && <details>
+        <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-accent">Local time zones · {startZone}{end && endZone !== startZone && ` → ${endZone}`}</summary>
+        <ZoneField title="Departure zone" value={startZone ?? ""} change={setDepartZone} common={[trip.tz, trip.homeTz]} />
+        {end && <ZoneField title="Arrival zone" value={endZone ?? ""} change={setArriveZone} common={[trip.tz, trip.homeTz]} />}
+      </details>}
+      {badZone && <p role="alert" className="text-danger">Choose a valid local time zone.</p>}
+      <ClockCheck title="Start" when={start} tz={trip.tz} onPick={setFirstFold} />
+      <ClockCheck title="End" when={end} tz={trip.tz} onPick={setLastFold} />
       <label className="flex flex-col gap-1 text-sm font-semibold text-muted">
         Reservation
         <select aria-label="Reservation" value={booking} onChange={(e) => setBooking(e.target.value as typeof booking)} className={field}>
@@ -364,6 +382,7 @@ function ItemPreview({ draft, kindHint, onDone, onAsk }: { draft: Draft; kindHin
 
 /** "dinner 420 GTQ paid by Ana split all": the expense as read, ready to log or adjust. */
 function ExpensePreview({ draft, onDone, onAsk }: { draft: ExpenseDraft; onDone: () => void; onAsk: () => void }) {
+  const [yen, chooseYen] = useState("");
   return (
     <div className="flex flex-col gap-3 rounded-2xl border border-line bg-canvas p-4">
       <p className="flex items-center gap-2 text-base font-semibold">
@@ -375,7 +394,15 @@ function ExpensePreview({ draft, onDone, onAsk }: { draft: ExpenseDraft; onDone:
           {draft.unknown.join(", ")} {draft.unknown.length === 1 ? "isn't" : "aren't"} in the group, so they&apos;re left out. Invite them from Trip, or pick someone below.
         </p>
       )}
-      <ExpenseForm start={draft} onDone={onDone} primaryId="composer-primary" autoFocus={false} />
+      {draft.ambiguousYen && <label className="flex flex-col gap-2 font-semibold">
+        Which currency did you pay in?
+        <select className={field} value={yen} onChange={(event) => chooseYen(event.target.value)}>
+          <option value="">Choose a currency for ¥</option>
+          <option value="CNY">CNY · Chinese yuan</option>
+          <option value="JPY">JPY · Japanese yen</option>
+        </select>
+      </label>}
+      {(!draft.ambiguousYen || yen) && <ExpenseForm start={draft.ambiguousYen ? { ...draft, currency: yen } : draft} onDone={onDone} primaryId="composer-primary" autoFocus={false} />}
       <button type="button" onClick={onAsk} className={`${btn.quiet} self-start`}>
         <Icon name="message" />
         Ask instead

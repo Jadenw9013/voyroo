@@ -33,7 +33,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ trip
     headers: {
       "Content-Type": image.type,
       // Private: it sits behind the trip's passcode. A week is fine; the phone's offline copy keeps it longer.
-      "Cache-Control": "private, max-age=604800",
+      "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     },
   });

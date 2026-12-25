@@ -65,6 +65,8 @@ const PHRASES: Record<string, Phrase> = {
   fr: { lang: "fr", language: "French", please: "S’il vous plaît, conduisez-moi à cette adresse :", thanks: "Merci beaucoup !" },
   it: { lang: "it", language: "Italian", please: "Per favore, mi porti a questo indirizzo:", thanks: "Grazie mille!" },
   de: { lang: "de", language: "German", please: "Bitte bringen Sie mich zu dieser Adresse:", thanks: "Vielen Dank!" },
+  zh: { lang: "zh-Hans", language: "Chinese", please: "请送我到这个地址。", thanks: "谢谢！" },
+  "zh-Hant": { lang: "zh-Hant", language: "Chinese", please: "請送我到這個地址。", thanks: "謝謝！" },
   ja: { lang: "ja", language: "Japanese", please: "この住所までお願いします。", thanks: "ありがとうございます。" },
   en: { lang: "en", language: "English", please: "Please take me to this address:", thanks: "Thank you!" },
 };
@@ -75,6 +77,8 @@ const ZONE_LANG: [RegExp, string][] = [
   [/^(Europe\/(Paris|Monaco|Luxembourg)|America\/(Martinique|Guadeloupe|Cayenne)|Indian\/Reunion|Pacific\/(Tahiti|Noumea))$/, "fr"],
   [/^Europe\/(Rome|Vatican|San_Marino)$/, "it"],
   [/^Europe\/(Berlin|Vienna|Zurich|Busingen)$/, "de"],
+  [/^Asia\/(Shanghai|Chongqing|Harbin|Urumqi)$/, "zh"],
+  [/^Asia\/(Hong_Kong|Taipei|Macau)$/, "zh-Hant"],
   [/^Asia\/Tokyo$/, "ja"],
 ];
 
@@ -96,7 +100,16 @@ export function driverStays(trip: Trip): Item[] {
  * own name wins when it's the fuller version of the title ("Casa" → "Casa Santo
  * Domingo"); when it's only the area ("San Marcos La Laguna"), the title leads.
  */
-export function driverLines(item: Pick<Item, "title" | "place">): { name: string; rest: string[] } {
+export function driverPlace(item: Pick<Item, "place" | "journey">) {
+  return item.journey?.destination ?? item.place;
+}
+
+export function driverLines(item: Pick<Item, "title" | "place" | "journey">): { name: string; rest: string[] } {
+  const destination = item.journey?.destination;
+  if (destination?.name || destination?.address) {
+    const name = destination.name || destination.address!;
+    return { name, rest: [item.journey?.arrivalTerminal, destination.address].filter((line): line is string => !!line && line !== name) };
+  }
   const placeName = item.place?.name?.trim();
   const ownName = !!placeName && placeName.toLowerCase().includes(item.title.trim().toLowerCase());
   const name = ownName ? placeName! : item.title;
@@ -111,7 +124,8 @@ export function driverText(item: Item): string {
 }
 
 /** Worth a driver card: somewhere a driver can find, a street address or a stay. */
-export function drivable(item: Pick<Item, "kind" | "place">): boolean {
+export function drivable(item: Pick<Item, "kind" | "place" | "journey">): boolean {
+  if (item.journey?.destination?.name || item.journey?.destination?.address) return true;
   if (item.kind === "flight") return false;
   return !!item.place?.address || (item.kind === "stay" && !!item.place?.name);
 }

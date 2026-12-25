@@ -33,7 +33,7 @@ describe("trip slides", () => {
     const slides = presentation({ ...trip, items }, before);
     expect(slides).toHaveLength(10);
     expect(slides.at(-2)?.title).toBe("Market day");
-    expect(slides.at(-1)?.title).toBe("Who’s in?");
+    expect(slides.at(-1)?.title).toBe("Explore the itinerary");
     expect(slides.filter((slide) => slide.title === "Visit 0")).toHaveLength(1);
     expect(slides.some((slide) => slide.title === "TBD")).toBe(false);
   });

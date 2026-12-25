@@ -1,4 +1,6 @@
-import { dayRows, missing, phase, stayOn } from "@/domain/derive";
+import { cleanPlan } from "@/domain/plannerInput";
+import { budget, each, sizing } from "@/domain/budget";
+import { dayRows, missing, phase, stayOn, tripToday } from "@/domain/derive";
 import { balancesByCurrency, byDate, combinedBalances, everyone, homeCurrency, settleUp, splitNames } from "@/domain/expenses";
 import { liveSchedule } from "@/domain/liveSchedule";
 import { formatMinor, formatMoney } from "@/domain/money";
@@ -34,6 +36,7 @@ Changing the trip
 - If the request is ambiguous (which day, which item, which option), call ask_user with one short question and 2 to 4 answers instead of guessing.
 
 Money
+- The planned group size is a pricing assumption only. Quoted amounts exclude optional extras. Never treat the estimates as paid expenses, attendance or actual reservations. Use only explicit expenses for payments and settlement. You cannot see private organizer replies or respond for anyone.
 - When someone says they paid for something for the group, or asks to log or split a cost, call add_expenses. The payer is the person talking unless they say who; it's split equally among the whole group unless they say who shares it. Only people in the group.
 - A price on a reservation is a plan, not an expense: log it only when someone says it's been paid.
 - Answer who owes whom from expenses.balances and expenses.settleUp, in the repayment currency shown. If expenses.repaymentNote is present, explain that next step. Never infer outstanding debts from recent entries or spending totals. Direct people to Expenses to record a repayment that has already happened.
@@ -75,13 +78,20 @@ function compactItem(i: Item, full: boolean, people: string[]) {
     ...(i.start ? { start: i.start } : { idea: true }),
     ...(i.end ? { end: i.end } : {}),
     ...(i.place ? { place: i.place } : {}),
-    ...(b ? { booking: { state: b.state, ...(b.by ? { by: b.by } : {}), ...(b.price ? { price: b.price } : {}), ...(b.url ? { url: b.url } : {}), ...(b.confirmation ? { hasConfirmation: true } : {}) } } : {}),
+    ...(i.journey ? { journey: {
+      mode: i.journey.mode, service: i.journey.service, from: i.journey.origin?.name, to: i.journey.destination?.name,
+      departureTerminal: i.journey.departureTerminal, arrivalTerminal: i.journey.arrivalTerminal, afterId: i.journey.afterId,
+      targetArrivalOnly: i.journey.target, durationMinutes: i.journey.durationMin, durationMax: i.journey.durationMax,
+    } } : {}),
+    ...(i.freeTime ? { freeTime: true } : {}),
+    ...(i.stage ? { stage: i.stage } : {}),
+    ...(b ? { booking: { state: b.state, ...(b.by ? { by: b.by } : {}), ...(b.price ? { price: b.price } : {}), ...(b.url ? { hasBookingLink: true } : {}), ...(b.confirmation ? { hasConfirmation: true } : {}) } } : {}),
     ...(i.maybe ? { maybe: true } : {}),
     ...(i.sleepsHere ? { sleepsHere: true } : {}),
     ...(i.who ? { who: i.who } : {}),
     ...(i.contact && full ? { contact: i.contact } : i.contact ? { hasContact: Object.keys(i.contact) } : {}),
-    ...(i.notes ? { notes: full ? i.notes : i.notes.slice(0, 240) } : {}),
-    ...(i.links?.length ? { links: i.links.map((l) => (full ? { kind: l.kind, title: l.title, url: l.url } : l.kind)) } : {}),
+    ...(i.notes ? { notes: cleanPlan(full ? i.notes : i.notes.slice(0, 240)).replace(/https?:\/\/\S+/gi, "[link]") } : {}),
+    ...(i.links?.length ? { links: i.links.map((l) => (full && l.kind !== "booking" ? { kind: l.kind, title: l.title, url: l.url.split(/[?#]/)[0] } : l.kind)) } : {}),
     ...(i.checklist?.length ? { checklist: full ? i.checklist.map((c) => `${c.done ? "[x]" : "[ ]"} ${c.text}`) : `${i.checklist.filter((c) => c.done).length}/${i.checklist.length} done` } : {}),
     ...discussion(i, full, people),
   };
@@ -144,7 +154,7 @@ export function buildInstructions(trip: Trip, { me, nowMs, day, itemId, live }: 
   const now = localParts(nowMs, trip.tz);
   const when = phase(trip, nowMs);
   const focus = itemId ? trip.items.find((i) => i.id === itemId) : null;
-  const today = when === "during" ? now.date : null;
+  const today = when === "during" ? tripToday(trip, nowMs) : null;
   const lookingAt = day ?? today;
   const tonight = lookingAt ? stayOn(trip, lookingAt) : null;
   const gaps = missing(trip);
@@ -168,8 +178,13 @@ export function buildInstructions(trip: Trip, { me, nowMs, day, itemId, live }: 
 
   const data = {
     ...(live ? currentSchedules(trip, me, nowMs, position) : {}),
+    ...(trip.plannedCount && { plannedTravelers: trip.plannedCount }),
+    ...(trip.estimates?.length && { baseEstimates: budget(trip).map(t=>({
+      travelers:sizing(trip), currency:t.currency, perPerson:t.high?each(t,sizing(trip)):"Price needed",
+      missingPrices:t.missing, excludesOptional:true,
+    })) }),
     items: trip.items.map((i) => compactItem(i, i.id === itemId, trip.people)),
-    todos: trip.todos.filter((t) => !t.done).map((t) => ({ id: t.id, text: t.text, ...(t.itemId ? { itemId: t.itemId } : {}), ...(t.who ? { who: t.who } : {}) })),
+    todos: trip.todos.filter((t) => !t.done).map((t) => ({ id: t.id, text: t.text, due:t.due, dependsOn:t.dependsOn, nextAction:t.nextAction, ...(t.itemId ? { itemId: t.itemId } : {}), ...(t.who ? { who: t.who } : {}) })),
     ...(trip.notes ? { tripNotes: trip.notes } : {}),
     ...(trip.expenses?.length ? { expenses: compactExpenses(trip, me) } : {}),
   };
@@ -178,7 +193,7 @@ export function buildInstructions(trip: Trip, { me, nowMs, day, itemId, live }: 
 For nearby food and activities, use the place the traveler requested first. If they say “near me” or “here”, use the location shared for this turn. Use Google Maps for real places and map links, and Search for current hours, availability, price or events as needed. Give the origin, the local time/day the advice applies to, and why the options fit. Only claim a place is open if the lookup supports its hours on that day. Cite relevant lookup sources. If a lookup returns too little, say which details you couldn't verify and offer the closest supported choices.
 Use liveSchedule for the group's plans ("we", "our") and as the default. For the speaker's plans ("I", "me", "my"), use personalSchedule when present: it omits only their explicit “Not for me” votes. The field who names the organizer. A maybe vote is tentative. Distinguish a confirmed booking from a tentative stop.
 Use minutesUntilNext for the countdown and freeMinutesBeforeNext for the available schedule gap, before travel. If freeMinutesBeforeNext is null, say the free time is unknown. Use uncertainPlans and the matching items to explain missing times; do not suggest filling the entire gap. Leave time to reach the next stop.
-For either schedule, liveSchedule.straightLineMeters gives approximate straight-line distance from this turn’s shared position. Only give a route distance or ETA when a route source supplies one. For the next stop, offer its directionsUrl and saved address when available. A flight's saved place is the ARRIVAL airport: use only a recorded or confirmed departure airport for directions to catch a flight. For a stop without a pin, look it up by its recorded name and address. If you cannot match it or lack an origin, give the known details and say which distance you couldn't establish. Never invent an ETA, open status, or how much time the traveler will actually have.` : "";
+For either schedule, liveSchedule.straightLineMeters gives approximate straight-line distance from this turn’s shared position. Only give a route distance or ETA when a route source supplies one. For the next stop, offer its directionsUrl and saved address when available. The journey.from and journey.to fields name distinct departure and arrival places. A targetArrivalOnly is unscheduled. A legacy flight’s saved place is the ARRIVAL airport: use only a recorded or confirmed departure airport for directions to catch a flight. For a stop without a pin, look it up by its recorded name and address. If you cannot match it or lack an origin, give the known details and say which distance you couldn't establish. Never invent an ETA, open status, or how much time the traveler will actually have.` : "";
 
   return `${RULES}${nearby}
 

@@ -1,4 +1,5 @@
 import { dayRows, stayOn, tripDays, type Row } from "./derive";
+import { endpoint, isPlanned } from "./journey";
 import { addDays, formatTime, instantOf, localParts } from "./time";
 import type { Item, Place, Trip } from "./types";
 
@@ -118,9 +119,10 @@ function inOrder(a: Row, b: Row, anyTimed: boolean): boolean {
  * nothing is drawn out of it (getting to the pickup is).
  */
 function travelBetween(a: Row, b: Row): boolean {
-  if (a.item.kind === "flight" || b.item.kind === "flight") return false;
-  if (a.item.kind === "transport") return false;
-  if (b.item.kind === "transport" && b.part === "end") return false;
+  if (!isPlanned(a.item) || !isPlanned(b.item)) return false;
+  if ((a.item.kind === "flight" || a.item.kind === "transport") && (a.part !== "end" || !a.item.journey?.destination)) return false;
+  if (b.item.kind === "flight" && !b.item.journey?.origin) return false;
+  if ((b.item.kind === "transport" || b.item.kind === "flight") && b.part === "end") return false;
   return a.item.id !== b.item.id;
 }
 
@@ -132,8 +134,8 @@ function freeAt(r: Row, tz: string): number | null {
 }
 
 function legFor(from: Item, to: Row, fromRow: Row | null, trip: Trip): Leg | null {
-  const a = pointOf(from.place);
-  const b = pointOf(to.item.place);
+  const a = pointOf(endpoint(from, fromRow?.part ?? "start"));
+  const b = pointOf(endpoint(to.item, to.part));
   if (!a || !b || straightLineM(a, b) < SAME_PLACE_M) return null;
   const mode = modeFor(a, b);
   return {
@@ -161,7 +163,7 @@ export function dayLegs(trip: Trip, date: string): Leg[] {
   const out: Leg[] = [];
   const first = rows[0];
   const bed = stayOn(trip, addDays(date, -1));
-  if (first && first.at !== null && bed && bed.kind === "stay" && bed.id !== first.item.id && first.item.kind !== "flight") {
+  if (first && first.at !== null && first.part !== "end" && isPlanned(first.item) && bed && bed.kind === "stay" && bed.id !== first.item.id && first.item.kind !== "flight") {
     const leg = legFor(bed, first, null, trip);
     if (leg) out.push(leg);
   }

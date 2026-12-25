@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRef } from "react";
 import { useClock } from "@/client/hooks";
 import { tripCoverUrl } from "@/domain/links";
-import { daysBetween, todayIn, tripDates } from "@/domain/time";
+import { calendarDay } from "@/domain/derive";
+import { daysBetween, tripDates } from "@/domain/time";
 import type { PlannerSnapshot } from "@/domain/planner";
 import type { Account } from "@/server/auth";
 import type { TripSummary } from "@/server/store";
@@ -79,7 +80,7 @@ function TripLibrary({ trips, serverNow, primary }: { trips: TripSummary[]; serv
   const now = useClock(serverNow);
   const Heading = primary ? "h2" : "h3";
   const ordered = trips.map((trip) => {
-    const today = todayIn(trip.tz ?? "UTC", now);
+    const today = calendarDay(trip, now, trip);
     const phase = today < trip.startDate ? "upcoming" : today > trip.endDate ? "past" : "current";
     return { trip, today, phase } as const;
   }).sort((a, b) => {

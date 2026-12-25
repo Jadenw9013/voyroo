@@ -1,4 +1,5 @@
 import { dayRows, stayOn, tripDays } from "./derive";
+import { endpoint, isLeg } from "./journey";
 import { hostOf } from "./links";
 import type { Item, Place, Trip, When } from "./types";
 
@@ -56,7 +57,7 @@ export function isShortMapsLink(url: string): boolean {
  * The place's own pin wins over a coordinate query, which wins over where
  * the view happened to be centred.
  */
-export function coordsFromMapsUrl(raw: string): LatLng | null {
+export function coordsFromMapsUrl(raw: string, exactOnly = false): LatLng | null {
   let u: URL;
   try {
     u = new URL(raw.trim());
@@ -66,10 +67,10 @@ export function coordsFromMapsUrl(raw: string): LatLng | null {
   const host = u.hostname.replace(/^www\./, "").toLowerCase();
   if (/(^|\.)consent\.google\.[a-z.]+$/.test(host)) {
     const next = u.searchParams.get("continue");
-    return next ? coordsFromMapsUrl(next) : null;
+    return next ? coordsFromMapsUrl(next, exactOnly) : null;
   }
   if (host === "maps.apple.com") {
-    for (const key of ["coordinate", "ll", "q", "daddr", "sll"]) {
+    for (const key of exactOnly ? ["coordinate", "q", "daddr"] : ["coordinate", "ll", "q", "daddr", "sll"]) {
       const m = PAIR.exec(u.searchParams.get(key) ?? "");
       if (m) return at(m[1], m[2]);
     }
@@ -85,12 +86,13 @@ export function coordsFromMapsUrl(raw: string): LatLng | null {
   }
   const pin = PIN.exec(path) ?? PIN.exec(u.search);
   if (pin) return at(pin[1], pin[2]);
-  for (const key of ["q", "query", "ll", "destination", "daddr", "center", "sll"]) {
+  for (const key of exactOnly ? ["q", "query", "destination", "daddr"] : ["q", "query", "ll", "destination", "daddr", "center", "sll"]) {
     const m = PAIR.exec(u.searchParams.get(key) ?? "");
     if (m) return at(m[1], m[2]);
   }
   const p = PATH.exec(path);
   if (p) return at(p[1], p[2]);
+  if (exactOnly) return null;
   const view = VIEW.exec(path);
   return view ? at(view[1], view[2]) : null;
 }
@@ -211,40 +213,64 @@ export type StopPart = "start" | "end" | "night" | "idea";
 
 export interface Stop {
   item: Item;
+  key: string;
+  place?: Place;
   /** Which moment this is: a start, a checkout or landing, tonight's bed, or an idea with no day. */
   part: StopPart;
   when: When | null;
 }
 
-/**
- * The stops to show. For a day: everything on it in day order, then where
- * you sleep that night if it isn't already there. For the whole trip: each
- * item once, where it starts, day by day; ideas last.
- */
+export function mapStop(item: Item, part: StopPart, when: When | null): Stop {
+  const route = isLeg(item) && item.journey;
+  return { item, part, when, key: route ? `${item.id}:${part}` : item.id,
+    place: route ? endpoint(item, part === "end" ? "end" : "start") : item.place };
+}
+
+/** Emit both journey endpoints, even when only a destination name is known.
+ * A legacy one-pin item remains one stop, never two identical pins. */
 export function stopsFor(trip: Trip, day?: string): Stop[] {
-  if (day) {
-    const seen = new Set<string>();
-    const out: Stop[] = [];
-    for (const r of dayRows(trip, day)) {
-      if (seen.has(r.item.id)) continue;
-      seen.add(r.item.id);
-      out.push({ item: r.item, part: r.part, when: r.when });
-    }
-    const bed = stayOn(trip, day);
-    if (bed && !seen.has(bed.id)) out.push({ item: bed, part: "night", when: null });
-    return out;
-  }
   const out: Stop[] = [];
-  for (const d of tripDays(trip)) {
-    for (const r of dayRows(trip, d)) if (r.part === "start") out.push({ item: r.item, part: "start", when: r.when });
+  const seen = new Set<string>();
+  function add(stop: Stop) {
+    if (seen.has(stop.key) || stop.item.freeTime || stop.item.stage === "cancelled") return;
+    seen.add(stop.key);
+    out.push(stop);
   }
-  for (const i of trip.items) if (!i.start) out.push({ item: i, part: "idea", when: null });
+  for (const date of day ? [day] : tripDays(trip)) {
+    for (const { item, part, when } of dayRows(trip, date)) {
+      if (!day && part === "end" && !item.journey) continue;
+      add(mapStop(item, part, when));
+      if (part === "start" && item.journey?.destination && !item.end) add(mapStop(item, "end", null));
+    }
+  }
+  if (day) {
+    const bed = stayOn(trip, day);
+    if (bed && !isLeg(bed)) add(mapStop(bed, "night", null));
+  } else {
+    for (const i of trip.items) if (!i.start) add(mapStop(i, "idea", null));
+  }
   return out;
 }
 
-/** Stops that can't go on the map yet, worth asking about: dated ones, and ideas someone gave a place. */
+/** The map can represent a single continuous ground line. Stop at every
+ * unlocated or scheduled leg instead of implying a road across a gap. */
+export function groundLine(stops: Stop[]): [number, number][] | null {
+  let longest: [number, number][] = [];
+  let path: [number, number][] = [];
+  for (const { item, place } of stops) {
+    if (!hasCoords(place) || item.kind === "flight" || item.journey || item.maybe) {
+      path = [];
+      continue;
+    }
+    if (path.at(-1)?.[0] !== place.lng || path.at(-1)?.[1] !== place.lat) path.push([place.lng, place.lat]);
+    if (path.length > longest.length) longest = path;
+    if (item.kind === "transport") path = [];
+  }
+  return longest.length > 1 ? longest : null;
+}
+
 export function unplaced(stops: Stop[]): Stop[] {
-  return stops.filter((s) => !hasCoords(s.item.place) && (s.part !== "idea" || !!(s.item.place?.name || s.item.place?.address || s.item.place?.mapsUrl)));
+  return stops.filter((s) => !hasCoords(s.place) && (s.part !== "idea" || !!(s.place?.name || s.place?.address || s.place?.mapsUrl)));
 }
 
 // ---------------------------------------------------------------------------

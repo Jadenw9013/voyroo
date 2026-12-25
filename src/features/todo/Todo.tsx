@@ -2,6 +2,9 @@
 
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { useClock } from "@/client/hooks";
+import { EditTodo } from "./NextTask";
+import { dueLabel, taskSections, taskStatus } from "@/domain/readiness";
 import { missing, toBook } from "@/domain/derive";
 import { newId } from "@/domain/ids";
 import { addDays, formatDay } from "@/domain/time";
@@ -10,11 +13,11 @@ import { parseView, type TodoSection, type View } from "@/client/router";
 import { useTrip } from "@/client/store";
 import { Avatar, KindChip, StatusPill } from "@/ui/badges";
 import { Icon } from "@/ui/Icon";
-import { btn, field, label as labelCls, SectionNav, SectionTitle } from "@/ui/kit";
+import { btn, field, SectionNav, SectionTitle } from "@/ui/kit";
 import { Sheet } from "@/ui/Sheet";
 import { useCompose } from "../composer/Composer";
 import { SyncLine } from "../SyncLine";
-import { Packing, PeoplePicker } from "./Packing";
+import { Packing } from "./Packing";
 
 type Part = TodoSection | "expenses";
 const PARTS: { id: Part; label: string }[] = [
@@ -40,14 +43,16 @@ export function TodoNav({ current, go }: { current: Part; go: (v: View) => void 
 
 /** To-do: what still needs booking, what's missing, and the group's list; and the packing list, at /todo/packing. */
 export function Todo({ go }: { go: (v: View) => void }) {
-  const { trip } = useTrip();
+  const { trip, syncedAt } = useTrip();
+  const now = useClock(syncedAt);
   const pathname = usePathname();
   const view = parseView(pathname);
   const section: TodoSection = view.tab === "todo" && view.section === "packing" ? "packing" : "list";
   const compose = useCompose();
   const book = toBook(trip);
+  const cancelled = trip.items.filter((item) => item.stage === "cancelled");
   const gaps = missing(trip);
-  const open = trip.todos.filter((t) => !t.done);
+  const open = trip.todos.filter((t) => !t.done).map((task) => ({ task, ...taskStatus(task, trip, now) })).sort((a, b) => a.at - b.at);
   const done = trip.todos.filter((t) => t.done);
   const [marking, setMarking] = useState<Item | null>(null);
 
@@ -145,12 +150,21 @@ export function Todo({ go }: { go: (v: View) => void }) {
             <SectionTitle>
               <span id="list">List</span>
             </SectionTitle>
-            <ul className="flex flex-col divide-y divide-line">
-              {open.map((t) => (
-                <TodoRow key={t.id} todo={t} onItem={(id) => go({ tab: "item", itemId: id })} />
-              ))}
-            </ul>
+            {Object.entries(taskSections).map(([id, label]) => {
+              const rows = open.filter((entry) => entry.section === id);
+              if (!rows.length) return null;
+              return <div key={id} className="mb-3">
+                <h3 className="flex flex-wrap gap-2 border-b border-line pt-2 pb-2 text-lg font-bold">{label} · {rows.length}</h3>
+                <ul className="flex flex-col divide-y divide-line">
+                  {rows.map(({ task, reasons, urgency }) => <TodoRow key={task.id} todo={task} reasons={reasons} urgent={id === "blocked" && urgency === "overdue"} onItem={(itemId) => go({ tab: "item", itemId })} />)}
+                </ul>
+              </div>;
+            })}
             <AddTodo />
+            {cancelled.length > 0 && <details className="mt-3 border-t border-line">
+              <summary className="min-h-11 cursor-pointer py-2 font-semibold">Canceled plans ({cancelled.length})</summary>
+              {cancelled.map((item) => <button type="button" key={item.id} onClick={() => go({ tab: "item", itemId: item.id })} className="block min-h-11 w-full text-left font-semibold wrap-anywhere text-accent">{item.title}</button>)}
+            </details>}
             {done.length > 0 && (
               <details className="mt-3">
                 <summary className="min-h-11 cursor-pointer py-2 text-base font-semibold text-muted">Done ({done.length})</summary>
@@ -171,7 +185,7 @@ export function Todo({ go }: { go: (v: View) => void }) {
   );
 }
 
-function TodoRow({ todo, onItem }: { todo: TodoT; onItem: (id: string) => void }) {
+function TodoRow({ todo, onItem, reasons, urgent }: { todo: TodoT; onItem: (id: string) => void; reasons?: string[]; urgent?: boolean }) {
   const { apply, trip, me } = useTrip();
   const [editing, setEditing] = useState(false);
   const item = todo.itemId ? trip.items.find((i) => i.id === todo.itemId) : null;
@@ -188,7 +202,11 @@ function TodoRow({ todo, onItem }: { todo: TodoT; onItem: (id: string) => void }
       </label>
       <div className="min-w-0 flex-1 py-2">
         <p className={`text-base ${todo.done ? "text-muted line-through" : ""}`}>{todo.text}</p>
-        {todo.note && <p className="text-sm text-muted">{todo.note}</p>}
+        {todo.nextAction && <p className="mt-1 font-semibold wrap-anywhere">{todo.nextAction}</p>}
+        {todo.due && <p className="tnum text-base wrap-anywhere text-muted">{urgent ? "Overdue" : "Due"} · {dueLabel(todo, trip.tz)}</p>}
+        {reasons?.map((message, i) => <p key={i} className="text-base font-semibold wrap-anywhere text-todo">{message}</p>)}
+        {todo.note && <p className="text-base wrap-anywhere text-muted">{todo.note}</p>}
+        {!todo.who && (todo.due || todo.nextAction) && <p className="text-base text-muted">Unassigned</p>}
         {(todo.who || item) && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5">
             {todo.who && (
@@ -198,7 +216,7 @@ function TodoRow({ todo, onItem }: { todo: TodoT; onItem: (id: string) => void }
               </span>
             )}
             {item && (
-              <button type="button" onClick={() => onItem(item.id)} className="text-sm font-semibold text-accent">
+              <button type="button" onClick={() => onItem(item.id)} className="min-h-11 text-left text-base font-semibold text-accent">
                 {item.title}
               </button>
             )}
@@ -218,54 +236,6 @@ function TodoRow({ todo, onItem }: { todo: TodoT; onItem: (id: string) => void }
         <Icon name="close" className="size-4" />
       </button>
     </li>
-  );
-}
-
-/** Saves only what changed, so an edit never undoes someone else's tick. */
-function EditTodo({ todo, onClose }: { todo: TodoT; onClose: () => void }) {
-  const { apply } = useTrip();
-  const [text, setText] = useState(todo.text);
-  const [who, setWho] = useState<string | null>(todo.who ?? null);
-  const [note, setNote] = useState(todo.note ?? "");
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <Sheet open onClose={onClose} title="Edit to-do">
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const t = text.trim();
-          if (!t) return setError("Say what needs doing.");
-          const set: Record<string, unknown> = {};
-          if (t !== todo.text) set.text = t;
-          if (who !== (todo.who ?? null)) set.who = who;
-          if ((note.trim() || null) !== (todo.note ?? null)) set.note = note.trim() || null;
-          if (!Object.keys(set).length) return onClose();
-          const r = await apply([{ op: "todo.update", id: todo.id, set }]);
-          if (r.ok) onClose();
-          else setError(r.error);
-        }}
-        className="flex flex-col gap-4 pt-1"
-      >
-        <label className={labelCls}>
-          What needs doing
-          <input data-autofocus value={text} onChange={(e) => setText(e.target.value)} maxLength={300} className={field} />
-        </label>
-        <PeoplePicker legend="Who's on it" value={who} onChange={setWho} none="Nobody yet" />
-        <label className={labelCls}>
-          Note
-          <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} rows={2} className={`${field} resize-none`} />
-        </label>
-        {error && (
-          <p role="alert" className="text-base font-semibold text-danger">
-            {error}
-          </p>
-        )}
-        <button type="submit" className={`${btn.primary} self-start`}>
-          <Icon name="check" />
-          Save
-        </button>
-      </form>
-    </Sheet>
   );
 }
 
@@ -302,7 +272,7 @@ export function MarkBooked({ item, onClose }: { item: Item; onClose: () => void 
         onSubmit={async (e) => {
           e.preventDefault();
           const r = await apply([
-            { op: "item.update", id: item.id, set: { booking: { state: "booked", by: item.booking?.by ?? me, ...(conf.trim() ? { confirmation: conf.trim() } : {}) } } },
+            { op: "item.update", id: item.id, set: { ...(item.stage ? { stage: "booked" as const } : {}), booking: { state: "booked", by: item.booking?.by ?? me, ...(conf.trim() ? { confirmation: conf.trim() } : {}) } } },
           ]);
           if (r.ok) onClose();
           else setError(r.error);
