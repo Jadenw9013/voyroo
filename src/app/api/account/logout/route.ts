@@ -8,7 +8,8 @@ export async function POST(request: Request) {
   if (denied) return denied;
   const jar = await cookies();
   for (const cookie of jar.getAll()) {
-    if (cookie.name === ACCOUNT_COOKIE || cookie.name.startsWith("trip_")) jar.set(cookie.name, "", { path: "/", maxAge: 0 });
+    if (cookie.name.startsWith("respond_")) jar.set(cookie.name, "", { path: "/api", maxAge: 0 });
+    if (cookie.name === ACCOUNT_COOKIE || cookie.name.startsWith("trip_") || cookie.name.startsWith("creator_")) jar.set(cookie.name, "", { path: "/", maxAge: 0 });
   }
   return NextResponse.json({ ok: true });
 }

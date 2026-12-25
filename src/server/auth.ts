@@ -41,6 +41,27 @@ function secret(): string {
 
 const sign = (payload: string) => createHmac("sha256", secret()).update(payload).digest("base64url");
 
+// Trip IDs can contain a name. Seal the routing address so it stays out of
+// copied invitation URLs, page props, browser history and request logs. The
+// address alone grants no access. A separate revocable capability is required.
+const routeKey = () => createHmac("sha256", secret()).update("voyroo proposal route v1").digest();
+export function proposalAddress(tripId: string) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", routeKey(), iv);
+  const data = Buffer.concat([cipher.update(tripId, "utf8"), cipher.final()]);
+  return "v1-" + Buffer.concat([iv, cipher.getAuthTag(), data]).toString("base64url");
+}
+export function resolveProposalAddress(address: string): string | null {
+  if (!/^v1-[A-Za-z0-9_-]{40,123}$/.test(address)) return null;
+  try {
+    const raw = Buffer.from(address.slice(3), "base64url");
+    if (raw.toString("base64url") !== address.slice(3)) return null;
+    const decipher = createDecipheriv("aes-256-gcm", routeKey(), raw.subarray(0, 12));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8");
+  } catch { return null; }
+}
+
 const passcodeKey = () => createHmac("sha256", secret()).update("voyroo invite passcode v1").digest();
 
 /** Attach the owner's encrypted copy to the existing hash so both rotate atomically. */

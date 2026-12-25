@@ -13,7 +13,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tri
   const { tripId } = await params;
   const auth = await requireSession(request, tripId);
   if (!auth.ok) return auth.res;
-  const parsed = await readJson(request);
+  const parsed = await readJson(request, 320 * 1024);
   if (!parsed.ok) return parsed.res;
   const { ops, key, confirmed } = parsed.body;
   const store = getStore();

@@ -1,5 +1,7 @@
 import "server-only";
+import { randomBytes } from "node:crypto";
 import { prepareChange, type ChangeEntry, type ChangeMeta, type OpIssue } from "@/domain/change";
+import { travelWindow, type TravelWindow } from "@/domain/derive";
 import { isV1, upgradeTrip } from "@/domain/migrate";
 import type { Item, Trip, TripState } from "@/domain/types";
 import { seedTrip, SEED_TRIP_ID } from "./seed";
@@ -19,7 +21,7 @@ export const RECEIPT_UNDO_SECONDS = 30 * 24 * 60 * 60;
 
 const receiptKey = (tripId: string, receiptId: string) => `receipt:${tripId}:${receiptId}`;
 
-export interface TripSummary {
+export interface TripSummary extends TravelWindow {
   id: string;
   name: string;
   startDate: string;
@@ -36,7 +38,8 @@ export interface BookingImportResult {
 
 type CasResult = boolean | "missing_receipt";
 
-type InitialAccess = { passHash: string; owner?: string };
+export const CREATOR_SECONDS = 30 * 24 * 60 * 60;
+type InitialAccess = { passHash: string; owner?: string; creatorDigest?: string };
 
 interface CasOptions {
   receipts?: { attach: string[]; detach: string[] };
@@ -44,13 +47,29 @@ interface CasOptions {
   completion?: { key: string; value: string };
 }
 
+// Never put organizer responses or edit credentials in trip snapshots, history,
+// planner documents, or preview versions. A random stamp also prevents stale
+// writers from matching a replacement record after retention has elapsed.
+interface ProposalRow { stamp: string; payload: string }
+interface ProposalWrite {
+  previous: string | null;
+  payload: string;
+  owner: string;
+  tripVersion?: number;
+  deadline?: number;
+  purgeAt?: number;
+}
+
 /** The few storage primitives TripStore needs. */
 export interface Backend {
+  readProposal(id: string): Promise<ProposalRow | null>;
+  writeProposal(id: string, change: ProposalWrite): Promise<boolean>;
   read(id: string): Promise<{ state: string; version: number } | null>;
   /** Writes state and log entry only if the version is still `expected`. Returns false if someone wrote first. */
   cas(id: string, expected: number, state: string, entry: string, logLimit: number, options?: CasOptions): Promise<CasResult>;
   /** Writes a trip and its access settings only if none exists under the id. */
   init(id: string, state: string, access?: InitialAccess): Promise<boolean>;
+  claimCreator(id: string, digest: string, account: string): Promise<boolean>;
   log(id: string, limit: number): Promise<string[]>;
   getPass(id: string): Promise<string | null>;
   /** Sets the passcode hash only if there is none yet. */
@@ -92,7 +111,7 @@ export type ApplyResult =
 
 const parse = <T>(raw: unknown): T => (typeof raw === "string" ? JSON.parse(raw) : raw) as T;
 
-const summaryOf = (t: Trip): TripSummary => ({ id: t.id, name: t.name, startDate: t.startDate, endDate: t.endDate, tz: t.tz, ...(t.cover ? { cover: t.cover } : {}) });
+const summaryOf = (t: Trip): TripSummary => ({ ...travelWindow(t), id: t.id, name: t.name, startDate: t.startDate, endDate: t.endDate, tz: t.tz, ...(t.cover ? { cover: t.cover } : {}) });
 
 /** Diff the distinct references so a shared photo stays saved until the last expense releases it. */
 function receiptChanges(before: Trip, after: Trip): CasOptions["receipts"] {
@@ -124,8 +143,8 @@ export class TripStore {
   }
 
   /** `owner`: the Google account creating it, which may later change the passcode without knowing it. */
-  async create(trip: Trip, passHash: string, owner?: string): Promise<boolean> {
-    if (!(await this.db.init(trip.id, JSON.stringify(trip), { passHash, owner }))) return false;
+  async create(trip: Trip, passHash: string, owner?: string, creatorDigest?: string): Promise<boolean> {
+    if (!(await this.db.init(trip.id, JSON.stringify(trip), { passHash, owner, creatorDigest }))) return false;
     await this.db.putIndex(trip.id, JSON.stringify(summaryOf(trip)));
     return true;
   }
@@ -148,7 +167,7 @@ export class TripStore {
         const earlier = (await this.history(id, 30)).find((e) => e.key === meta.key);
         if (earlier) return { ok: true, state, entry: earlier, replayed: true };
       }
-      const prepared = prepareChange(state, ops, { ...meta, planningWrites: false });
+      const prepared = prepareChange(state, ops, { ...meta, planningWrites: process.env.VOYROO_PLANNING_WRITES !== "0" });
       if (!prepared.ok) return { ok: false, reason: "invalid", issues: prepared.issues, state };
       const written = await this.db.cas(id, state.version, JSON.stringify(prepared.trip), JSON.stringify(prepared.entry), HISTORY_LIMIT, {
         receipts: receiptChanges(state.trip, prepared.trip),
@@ -160,8 +179,9 @@ export class TripStore {
       if (written) {
         const before = state.trip;
         const t = prepared.trip;
-        if (t.name !== before.name || t.startDate !== before.startDate || t.endDate !== before.endDate || t.tz !== before.tz || t.cover !== before.cover) {
-          await this.db.putIndex(id, JSON.stringify(summaryOf(t)));
+        const summary = JSON.stringify(summaryOf(t));
+        if (summary !== JSON.stringify(summaryOf(before))) {
+          await this.db.putIndex(id, summary);
         }
         return { ok: true, state: { trip: t, version: prepared.entry.version }, entry: prepared.entry };
       }
@@ -234,11 +254,14 @@ export class TripStore {
     return this.db.getDocument(receiptKey(tripId, receiptId));
   }
   owner(id: string) { return this.db.owner(id); }
+  claimCreator(id: string, digest: string, account: string) { return this.db.claimCreator(id, digest, account); }
   accountTrips(accountId: string) { return this.db.accountTrips(accountId); }
   tripAccounts(tripId: string) { return this.db.tripAccounts(tripId); }
   rememberTrip(accountId: string, tripId: string, name: string) { return this.db.rememberTrip(accountId, tripId, name); }
   getPlanner(accountId: string) { return this.db.getPlanner(accountId); }
   setPlanner(accountId: string, snapshot: string) { return this.db.setPlanner(accountId, snapshot); }
+  readProposal(id: string) { return this.db.readProposal(id); }
+  writeProposal(id: string, change: ProposalWrite) { return this.db.writeProposal(id, change); }
   getPreview(id: string) { return this.db.getPreview(id); }
   claimPreview(id: string, token: string) { return this.db.claimPreview(id, token); }
   disablePreview(id: string) { return this.db.disablePreview(id); }
@@ -260,7 +283,28 @@ export class MemoryBackend implements Backend {
   private kv = new Map<string, { value: string; until: number }>();
   private documents = new Map<string, string>();
   private receiptExpirations = new Map<string, number>();
+  private creators = new Map<string, { digest: string; until: number }>();
   private owners = new Map<string, string>();
+  private proposals = new Map<string, ProposalRow & { owner: string; purgeAt?: number }>();
+
+  private currentProposal(id: string) {
+    const row = this.proposals.get(id);
+    if (!row) return null;
+    if (!this.states.has(id) || row.owner !== this.owners.get(id) || (row.purgeAt !== undefined && Date.now() >= row.purgeAt)) {
+      this.proposals.delete(id);
+      return null;
+    }
+    return { stamp: row.stamp, payload: row.payload };
+  }
+  async readProposal(id: string) { return this.currentProposal(id); }
+  async writeProposal(id: string, change: ProposalWrite) {
+    const { owner, previous, tripVersion, deadline, purgeAt, payload } = change;
+    const trip = this.states.get(id);
+    if (!trip || this.owners.get(id) !== owner || (tripVersion !== undefined && tripVersion !== trip.version)
+      || (this.currentProposal(id)?.stamp ?? null) !== previous || (deadline !== undefined && Date.now() >= deadline)) return false;
+    this.proposals.set(id, { stamp: randomBytes(16).toString("hex"), owner, payload, purgeAt });
+    return true;
+  }
 
   constructor(private legacyTrip: string | null = null) {}
 
@@ -290,6 +334,14 @@ export class MemoryBackend implements Backend {
     this.states.set(id, { state, version: 1 });
     if (access) this.passes.set(id, access.passHash);
     if (access?.owner) this.owners.set(id, access.owner);
+    else if (access?.creatorDigest) this.creators.set(id, { digest: access.creatorDigest, until: Date.now() + CREATOR_SECONDS * 1000 });
+    return true;
+  }
+  async claimCreator(id: string, digest: string, account: string) {
+    const proof = this.creators.get(id);
+    if (!proof || proof.until <= Date.now() || proof.digest !== digest || !this.states.has(id) || this.owners.has(id)) return false;
+    this.owners.set(id, account);
+    this.creators.delete(id);
     return true;
   }
   async log(id: string, limit: number) {
@@ -417,13 +469,21 @@ redis.call('LTRIM', KEYS[3], 0, tonumber(ARGV[4]) - 1)
 return 1
 `;
 
-/** KEYS: state, version, passcode, owner. ARGV: state, optional passcode hash and owner. */
+/** KEYS: state, version, passcode, owner, pending guest creator. */
 const INIT = `
 if redis.call('EXISTS', KEYS[2]) == 1 then return 0 end
 redis.call('SET', KEYS[1], ARGV[1])
 redis.call('SET', KEYS[2], '1')
 if ARGV[2] ~= '' then redis.call('SET', KEYS[3], ARGV[2]) end
-if ARGV[3] ~= '' then redis.call('SET', KEYS[4], ARGV[3]) end
+if ARGV[3] ~= '' then redis.call('SET', KEYS[4], ARGV[3])
+elseif ARGV[4] ~= '' then redis.call('SET', KEYS[5], ARGV[4], 'EX', ARGV[5]) end
+return 1
+`;
+
+const CLAIM_CREATOR = `
+if redis.call('GET', KEYS[1]) ~= ARGV[1] or redis.call('EXISTS', KEYS[2]) == 1 or redis.call('EXISTS', KEYS[3]) == 0 then return 0 end
+redis.call('SET', KEYS[2], ARGV[2])
+redis.call('DEL', KEYS[1])
 return 1
 `;
 
@@ -450,8 +510,54 @@ end
 return 1
 `;
 
+// A single Redis key holds stamp:owner:payload. Redis never parses or
+// re-serializes JSON (which would turn empty arrays into objects with cjson).
+// On a deleted trip, a residual key is inaccessible and purged on first read.
+const READ_PROPOSAL = `
+local row = redis.call('GET', KEYS[1])
+if not row then return nil end
+local owner = redis.call('GET', KEYS[2])
+if not owner or redis.call('EXISTS', KEYS[3]) == 0 or string.sub(row, 34, 34 + #owner) ~= owner .. ':' then
+  redis.call('DEL', KEYS[1])
+  return nil
+end
+return string.sub(row, 1, 33) .. string.sub(row, 35 + #owner)
+`;
+
+// Compare the exact snapshot which authorized this mutation. A simultaneous
+// revoke, close, credential replacement or edit changes its stamp. Use Redis
+// time here so a response checked before the deadline cannot land after it.
+const WRITE_PROPOSAL = `
+if redis.call('GET', KEYS[2]) ~= ARGV[1] or redis.call('EXISTS', KEYS[3]) == 0 then return 0 end
+if ARGV[2] ~= '' and redis.call('GET', KEYS[4]) ~= ARGV[2] then return 0 end
+local row = redis.call('GET', KEYS[1]) or ''
+if string.sub(row, 1, 32) ~= ARGV[3] then return 0 end
+if ARGV[4] ~= '' then
+  local now = redis.call('TIME')
+  if tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000) >= tonumber(ARGV[4]) then return 0 end
+end
+redis.call('SET', KEYS[1], ARGV[5])
+if ARGV[6] ~= '' then redis.call('PEXPIREAT', KEYS[1], ARGV[6]) end
+return 1
+`;
+
+const proposalKeys = (id: string) => [`t:${id}:proposal`, k(id).owner, k(id).state, k(id).version];
+
 export class RedisBackend implements Backend {
   constructor(private redis: RedisLike) {}
+
+  async readProposal(id: string) {
+    const row = await this.redis.eval(READ_PROPOSAL, proposalKeys(id), []);
+    if (row === null) return null;
+    if (typeof row !== "string" || row[32] !== ":") throw new Error("Unreadable proposal record.");
+    return { stamp: row.slice(0, 32), payload: row.slice(33) };
+  }
+  async writeProposal(id: string, change: ProposalWrite) {
+    const { owner, previous, tripVersion, deadline, purgeAt, payload } = change;
+    const row = `${randomBytes(16).toString("hex")}:${owner}:${payload}`;
+    const args = [owner, String(tripVersion ?? ""), previous ?? "", String(deadline ?? ""), row, String(purgeAt ?? "")];
+    return Number(await this.redis.eval(WRITE_PROPOSAL, proposalKeys(id), args)) === 1;
+  }
 
   async read(id: string) {
     const [state, version] = await this.redis.mget(k(id).state, k(id).version);
@@ -470,7 +576,11 @@ export class RedisBackend implements Backend {
   }
   async init(id: string, state: string, access?: InitialAccess) {
     const { state: stateKey, version, pass, owner } = k(id);
-    return Number(await this.redis.eval(INIT, [stateKey, version, pass, owner], [state, access?.passHash ?? "", access?.owner ?? ""])) === 1;
+    const args = [state, access?.passHash ?? "", access?.owner ?? "", access?.creatorDigest ?? "", String(CREATOR_SECONDS)];
+    return Number(await this.redis.eval(INIT, [stateKey, version, pass, owner, `t:${id}:creator`], args)) === 1;
+  }
+  async claimCreator(id: string, digest: string, account: string) {
+    return Number(await this.redis.eval(CLAIM_CREATOR, [`t:${id}:creator`, k(id).owner, k(id).state], [digest, account])) === 1;
   }
   async log(id: string, limit: number) {
     const rows = await this.redis.lrange(k(id).log, 0, limit - 1);
