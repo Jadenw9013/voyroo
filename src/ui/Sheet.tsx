@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode, type Ref } from "react";
 import { Icon } from "./Icon";
 
 /**
@@ -14,9 +14,11 @@ export function Sheet({
   title,
   headerAction,
   aboveContent,
+  contentRef,
   children,
   footer,
   wide,
+  spacious,
   conversation = false,
 }: {
   open: boolean;
@@ -25,10 +27,13 @@ export function Sheet({
   headerAction?: ReactNode;
   /** Kept directly below the title while the rest of the sheet scrolls. */
   aboveContent?: ReactNode;
+  /** Optional handle for restoring the scroll position of a returning panel. */
+  contentRef?: Ref<HTMLDivElement>;
   children: ReactNode;
   /** Pinned under the scrolling content: the composer's input, a Save button. */
   footer?: ReactNode;
   wide?: boolean;
+  spacious?: boolean;
   /** The assistant owns a scrollable transcript and a separate composer. */
   conversation?: boolean;
 }) {
@@ -76,7 +81,7 @@ export function Sheet({
         if (e.target === e.currentTarget) onClose();
       }}
       className={`${conversation ? "conversation-sheet overflow-hidden" : "m-0 mt-auto max-h-[92dvh] sm:m-auto"} w-full max-w-none rounded-t-lg p-0 text-ink shadow-lift sm:rounded-lg ${
-        wide ? "sm:w-[min(40rem,calc(100vw-2rem))]" : "sm:w-[min(30rem,calc(100vw-2rem))]"
+        spacious ? "sm:w-[min(68rem,calc(100vw-2rem))]" : wide ? "sm:w-[min(40rem,calc(100vw-2rem))]" : "sm:w-[min(30rem,calc(100vw-2rem))]"
       }`}
     >
       {open && (
@@ -91,7 +96,7 @@ export function Sheet({
             </button>
           </div>
           {aboveContent && <div className="max-h-[52dvh] shrink-0 overflow-y-auto border-b border-line px-5 py-3">{aboveContent}</div>}
-          <div className={conversation ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 overflow-y-auto px-5 py-4"}>{children}</div>
+          <div ref={contentRef} className={conversation ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 overflow-y-auto px-5 py-4"}>{children}</div>
           {footer && <div className="border-t border-line px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{footer}</div>}
           {!footer && !conversation && <div className="pb-[env(safe-area-inset-bottom)]" />}
         </div>
