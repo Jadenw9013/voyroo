@@ -37,6 +37,7 @@ export function AccountPanel({ initialAccount = null, title }: { initialAccount?
       if (!res.ok) throw new Error();
       for (const key of keys) localStorage.removeItem(key);
       localStorage.removeItem("trip-name");
+      localStorage.setItem("voyroo:logout", String(Date.now()));
       if ("caches" in window) for (const key of await caches.keys()) await caches.delete(key);
       window.location.replace("/?all=1");
     } catch { setError("Signing out needs a connection. Please try again."); }

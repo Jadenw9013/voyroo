@@ -2,9 +2,10 @@
 
 import Image from "next/image";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { dayRows, nightOf, nights, nowNext, phase, stayOn, toBook, tripDays, type Row } from "@/domain/derive";
+import { dayRows, nightOf, nights, nowNext, phase, stayOn, toBook, tripDays, tripToday, type Row } from "@/domain/derive";
+import { dayCity, endpoint, isLeg, isPlanned } from "@/domain/journey";
 import { directionsUrl, telUrl, tripCoverUrl, whatsappUrl } from "@/domain/links";
-import { daysBetween, formatDay, formatDuration, formatTime, localParts, monthDay, todayIn, tripDates, weekday } from "@/domain/time";
+import { daysBetween, formatDay, formatDuration, formatTime, localParts, monthDay, tripDates, weekday } from "@/domain/time";
 import type { Item } from "@/domain/types";
 import { useClock } from "@/client/hooks";
 import type { View } from "@/client/router";
@@ -18,6 +19,8 @@ import { drivable } from "@/domain/essentials";
 import { DayWeatherCard } from "../weather/DayWeather";
 import { AddStop, ItemRow, rowTitle, timeLabel } from "../shared";
 import { LegRow, useDayLegs } from "../travel/Travel";
+import { ResponseLink } from "../proposal/ResponseLink";
+import { NextTask } from "../todo/NextTask";
 import { FreeTime } from "./FreeTime";
 import { SyncLine } from "../SyncLine";
 
@@ -28,16 +31,16 @@ export function Today({ day: chosen, go, serverNow, onFind, onShare }: {
   const { trip } = useTrip();
   const nowMs = useClock(serverNow);
   const compose = useCompose();
-  const today = todayIn(trip.tz, nowMs);
+  const today = tripToday(trip, nowMs);
   const when = phase(trip, nowMs);
   const day = chosen ?? (when === "during" ? today : trip.startDate);
   const rows = dayRows(trip, day);
   const legs = useDayLegs(day);
   const timed = rows.filter((r) => r.at !== null);
-  const untimed = rows.filter((r) => r.at === null);
+  const city = dayCity(trip, day);
   const isToday = day === today;
   const nn = isToday ? nowNext(trip, nowMs) : null;
-  const ticketRow = nn ? (nn.now ?? nn.next) : day >= today ? timed.find((row) => !row.item.maybe) : undefined;
+  const ticketRow = nn ? (nn.now ?? nn.next) : day >= today ? timed.find((row) => isPlanned(row.item)) : undefined;
   const ticketLabel = nn?.now ? "Now" : nn?.next ? "Next" : "First up";
   const cover = tripCoverUrl(trip);
   const active = when === "during";
@@ -76,12 +79,13 @@ export function Today({ day: chosen, go, serverNow, onFind, onShare }: {
         days={tripDays(trip)}
         selected={day}
         today={today}
-        noBed={new Set(nights(trip).filter((n) => n.date >= today && !n.stay).map((n) => n.date))}
+        noBed={new Set(nights(trip).filter((n) => n.date >= today && n.coverage === "missing").map((n) => n.date))}
         onPick={(d) => go({ tab: "today", day: d })}
       />
 
       <div className="grid grid-cols-1 items-start gap-x-10 gap-y-6 lg:grid-cols-2">
         <div className="flex flex-col gap-6">
+          {when === "before" && day === trip.startDate && <><NextTask /><ResponseLink /></>}
           {ticketRow && (
             <Ticket
               row={ticketRow}
@@ -133,12 +137,13 @@ export function Today({ day: chosen, go, serverNow, onFind, onShare }: {
             {isToday && <span className="ml-2 font-sans text-base font-semibold text-muted">Today</span>}
           </h2>
 
+          {city && <p className="text-lg font-semibold wrap-anywhere text-accent">{city}</p>}
           <DayWeatherCard date={day} />
 
           <div aria-label={`Everything on ${formatDay(day)}`} role="group">
             {rows.length === 0 && <p className="py-2 text-base text-muted">Nothing planned yet for this day.</p>}
             <ol className="itinerary-list divide-y divide-line border-y border-line">
-              {[...timed, ...untimed].map((r) => (
+              {rows.map((r) => (
                 <Fragment key={r.key}>
                   <LegRow shown={legs.get(r.key)} />
                   <ItemRow row={r} item={r.item} onOpen={() => open(r.item)} />
@@ -207,9 +212,9 @@ function Ticket({ row, label, until, onOpen }: { row: Row; label: string; until:
   const copy = useCopy();
   const [showDriver, setShowDriver] = useState(false);
   const item = row.item;
-  const place = item.place?.address || item.place?.name;
-  // A flight's place is where it lands: no use for directions on the way out.
-  const dir = item.kind !== "flight" && (row.part === "start" || item.kind === "stay") ? directionsUrl(item.place, trip) : null;
+  const stop = endpoint(item, row.part);
+  const place = stop?.address || stop?.name;
+  const dir = directionsUrl(stop, trip);
   const c = item.contact;
   const zone = row.when.tz && row.when.tz !== trip.tz ? timeLabel(row.when, trip)?.replace(/^[\d:]+ [AP]M /, "") : null;
   const hasDriver = row.part === "start" && drivable(item);
@@ -304,12 +309,12 @@ function Tonight({
     );
   }
   const n = nightOf(stay, day);
-  const checkIn = stay.start?.date === day ? timeLabel(stay.start, trip) : null;
+  const checkIn = stay.start?.date === day && !isLeg(stay) ? timeLabel(stay.stay?.checkIn ?? stay.start, trip) : null;
   const dir = directionsUrl(stay.place, trip);
   return (
     <section aria-labelledby="tonight" className="flex flex-col gap-3">
       <h2 id="tonight" className="display-heading text-2xl">
-        {night}
+        {night}{isLeg(stay) && " · In transit"}
         {n && n.of > 1 && <span className="font-sans text-base text-muted"> · night {n.night} of {n.of}</span>}
       </h2>
       <button type="button" onClick={() => onOpen(stay)} className="-mx-2 flex items-start gap-3 rounded-xl px-2 py-2 text-left hover:bg-sunken">
