@@ -17,6 +17,7 @@ const MAX_STOPS = 8;
 /** Pick something to see on each day first, then fill any room with other places and saved ideas. */
 function featuredStops(trip: Trip) {
   const stops = trip.items.filter((item) => {
+    if (item.freeTime || item.stage === "cancelled") return false;
     if (item.kind !== "activity" && item.kind !== "food" && item.kind !== "stay") return false;
     if (item.start && (item.start.date < trip.startDate || item.start.date > trip.endDate)) return false;
     return !/\b(TBD|TBA|unknown)\b/i.test(item.title);
@@ -62,6 +63,6 @@ export function presentation(trip: Trip, now: number, access?: Access): Slide[] 
   return [
     { photo: cover, label: days === 1 ? "A day away" : `${days} days`, title: trip.name, detail: dates },
     ...slides,
-    { photo: cover, label: dates, title: phase(trip, now) === "after" ? "Where to next?" : "Who’s in?", detail: trip.name },
+    { photo: cover, label: dates, title: phase(trip, now) === "after" ? "Where to next?" : "Explore the itinerary", detail: trip.name },
   ];
 }

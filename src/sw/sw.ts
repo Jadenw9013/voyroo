@@ -11,8 +11,7 @@ import { CacheFirst, ExpirationPlugin, NetworkFirst, NetworkOnly, Serwist, Stale
  * - Every screen of a trip is the same page (screens switch on the phone),
  *   so any /t/{id}/... address falls back to the cached /t/{id}, and opening
  *   the app from the home screen with no signal lands on the last trip seen.
- * - The API is never cached (the trip itself is kept in localStorage),
- *   except post and link pictures, kept so the grid still shows offline.
+ * - The API is never cached, including private member thumbnails.
  * - Map tiles and label fonts from OpenFreeMap are kept as they're viewed,
  *   so the parts of the map already seen still draw with no signal. Tile
  *   addresses carry the tile set's version, so a kept tile never goes stale;
@@ -53,9 +52,8 @@ const tripFallback = {
 
 // OAuth must use native browser navigation, including its cross-origin redirects.
 // It must not be fetched, replayed or supplied an offline page by the worker.
-const isPage = ({ request, sameOrigin, url }: RouteMatchCallbackOptions) => sameOrigin && request.mode === "navigate" && !url.pathname.startsWith("/api/") && !url.pathname.startsWith("/p/");
+const isPage = ({ request, sameOrigin, url }: RouteMatchCallbackOptions) => sameOrigin && request.mode === "navigate" && !url.pathname.startsWith("/api/") && !/^\/(?:p|r)\//.test(url.pathname);
 const isApi = ({ sameOrigin, url }: RouteMatchCallbackOptions) => sameOrigin && url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/auth/");
-const isThumb = ({ sameOrigin, url }: RouteMatchCallbackOptions) => sameOrigin && /^\/api\/t\/[^/]+\/thumb$/.test(url.pathname);
 const isRsc = ({ request, sameOrigin, url }: RouteMatchCallbackOptions) => sameOrigin && request.headers.get("RSC") === "1" && !url.pathname.startsWith("/api/auth/");
 const MAP_HOST = "tiles.openfreemap.org";
 const isTileIndex = ({ url }: RouteMatchCallbackOptions) => url.host === MAP_HOST && url.pathname === "/planet";
@@ -70,6 +68,8 @@ const serwist = new Serwist({
   navigationPreload: false,
   disableDevLogs: true,
   runtimeCaching: [
+    // Link holders must prove access on every visit, including RSC transitions and Back.
+    { matcher: ({ sameOrigin, url }) => sameOrigin && /^\/(?:p|r|api\/r)\//.test(url.pathname), handler: new NetworkOnly() },
     { matcher: isTileIndex, handler: new NetworkFirst({ cacheName: "map-index", networkTimeoutSeconds: 4, plugins: [okOnly, new ExpirationPlugin({ maxEntries: 4 })] }) },
     {
       matcher: isTile,
@@ -78,10 +78,6 @@ const serwist = new Serwist({
     { matcher: isMapFont, handler: new CacheFirst({ cacheName: "map-fonts", plugins: [okOnly, new ExpirationPlugin({ maxEntries: 80, maxAgeSeconds: 60 * 60 * 24 * 90 })] }) },
     // The map's worker script, copied to /vendor under a versioned name.
     { matcher: ({ sameOrigin, url }) => sameOrigin && url.pathname.startsWith("/vendor/"), handler: new CacheFirst({ cacheName: "vendor", plugins: [okOnly, new ExpirationPlugin({ maxEntries: 4 })] }) },
-    {
-      matcher: isThumb,
-      handler: new CacheFirst({ cacheName: "thumbs", plugins: [{ cacheWillUpdate: async ({ response }) => (response.ok ? response : null) }, new ExpirationPlugin({ maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 30 })] }),
-    },
     { matcher: isApi, handler: new NetworkOnly() },
     { matcher: isRsc, handler: new NetworkOnly() },
     {
@@ -103,4 +99,7 @@ const serwist = new Serwist({
   ],
 });
 
+self.addEventListener("activate", event => {
+  event.waitUntil(caches.delete("thumbs"));
+});
 serwist.addEventListeners();

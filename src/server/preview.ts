@@ -36,7 +36,7 @@ export function publicTrip(trip: Trip): Trip {
     ...(trip.cover ? { cover: trip.cover } : {}),
     ...(trip.essentials ? { essentials: publicEssentials(trip.essentials) } : {}),
     people: [],
-    items: trip.items.map(publicItem),
+    items: trip.items.filter((item) => item.stage !== "cancelled").map(publicItem),
     todos: [],
   };
 }
@@ -61,6 +61,21 @@ function publicItem(item: Item): Item {
     ...(typeof item.place.lat === "number" ? { lat: item.place.lat } : {}),
     ...(typeof item.place.lng === "number" ? { lng: item.place.lng } : {}),
   };
+  // No coordinates, street addresses, transfer instructions, pickup or group ticket identifiers.
+  const j = item.journey;
+  const journey = j && {
+    mode: j.mode,
+    ...(j.origin?.name ? { origin: { name: j.origin.name } } : {}),
+    ...(j.destination?.name ? { destination: { name: j.destination.name } } : {}),
+    ...(j.service ? { service: j.service } : {}),
+    ...(j.departureTerminal ? { departureTerminal: j.departureTerminal } : {}),
+    ...(j.arrivalTerminal ? { arrivalTerminal: j.arrivalTerminal } : {}),
+    ...(j.target ? { target: j.target } : {}),
+    ...(j.durationMin != null ? { durationMin: j.durationMin } : {}),
+    ...(j.durationMax != null ? { durationMax: j.durationMax } : {}),
+    ...(j.overnight != null ? { overnight: j.overnight } : {}),
+    ...(j.afterId ? { afterId: j.afterId } : {}),
+  };
   const c = BUSINESS.has(item.kind) ? item.contact : undefined;
   const contact = c && {
     ...(c.phone ? { phone: c.phone } : {}),
@@ -74,6 +89,9 @@ function publicItem(item: Item): Item {
     id: item.id,
     kind: item.kind,
     title: item.title,
+    ...(journey ? { journey } : {}),
+    ...(item.city ? { city: item.city } : {}),
+    ...(item.freeTime ? { freeTime: true } : {}),
     ...(item.start ? { start: item.start } : {}),
     ...(item.end ? { end: item.end } : {}),
     ...(place ? { place } : {}),
@@ -128,7 +146,7 @@ export async function previewRequest(request: Request, tripId: string): Promise<
 }
 
 /**
- * The trip as a viewing link shows it (with how many are going, not who, the
+ * The trip as a viewing link shows it (with an editor count for compatibility, the
  * group's usual temperature unit and when it was read, for "now" and "next"),
  * or null when the token isn't (or is no longer) valid.
  */

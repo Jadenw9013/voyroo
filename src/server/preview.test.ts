@@ -42,6 +42,19 @@ describe("publicTrip", () => {
     expect(publicTrip(trip).essentials).toEqual({ emergency: "Police: 110", water: "Bottled only", checkedOn: "2026-11-01", sources: [{ url: "https://travel.state.gov/", title: "travel.state.gov" }] });
   });
 
+  it("shares names and times without adding private transfer details, costs, or group membership to the guide", () => {
+    const guide = publicTrip({ ...trip, plannedCount: 6, people: ["PRIVATE_PERSON"], items: [{
+      id: "express", title: "Harbor express", kind: "transport", city: "Port",
+      start: { date: trip.startDate, time: "10:00" }, end: { date: trip.startDate, time: "14:00" },
+      journey: { mode: "train", service: "Z411", origin: { name: "South 南", address: "PRIVATE_ORIGIN", lat: 37.5512, lng: 10 },
+        destination: { name: "Port 港", mapsUrl: "https://example.org/PRIVATE_PIN" }, transfer: "PRIVATE_BAGS", pickup: "PRIVATE_GATE", bundleId: "private_ticket" },
+      sourceId: "private_source", notes: "PRIVATE_NOTES",
+    }, { id: "removed", title: "PRIVATE_CANCELLED", kind: "activity", stage: "cancelled" }] });
+    expect(guide.items).toHaveLength(1);
+    expect(guide.items[0].journey).toEqual({ mode: "train", service: "Z411", origin: { name: "South 南" }, destination: { name: "Port 港" } });
+    expect(JSON.stringify(guide)).not.toMatch(/private|37\.5512|plannedCount/i);
+  });
+
   it("gives a restaurant's or a flight's contact no place on the link", () => {
     const withItems = { ...trip, items: [{ id: "f", kind: "food", title: "Dinner", contact: { phone: "+502 1" } }, { id: "s", kind: "stay", title: "Casa", contact: { phone: "+502 2", email: "x@y.z" } }] } as Trip;
     const [food, stay] = publicTrip(withItems).items;
