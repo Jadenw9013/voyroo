@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { driverLines, driverPhrase, driverText } from "@/domain/essentials";
+import { driverLines, driverPhrase, driverPlace, driverText } from "@/domain/essentials";
 import { directionsUrl } from "@/domain/links";
 import type { Item, Trip } from "@/domain/types";
 import { actionClass } from "@/ui/action";
@@ -16,9 +16,9 @@ import { Sheet } from "@/ui/Sheet";
 export function ShareDriver({ item, trip, tone = "default" }: { item: Item; trip: Pick<Trip, "tz" | "destination">; tone?: "default" | "ticket" }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
-  const phrase = driverPhrase(trip);
+  const phrase = driverPhrase({ tz: item.end?.tz ?? item.start?.tz ?? trip.tz });
   const { name, rest } = driverLines(item);
-  const dir = directionsUrl(item.place, trip);
+  const dir = directionsUrl(driverPlace(item), trip);
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className={actionClass(tone)}>
@@ -30,9 +30,9 @@ export function ShareDriver({ item, trip, tone = "default" }: { item: Item; trip
           <div className="flex flex-col gap-4 pb-2">
             <div lang={phrase.lang} className="flex flex-col gap-3 rounded-2xl border-2 border-ink bg-surface p-5 text-ink">
               <p className="text-xl leading-snug font-bold sm:text-2xl">{phrase.please}</p>
-              <p className="text-3xl leading-tight font-bold break-words sm:text-4xl">{name}</p>
+              <p className="text-3xl leading-tight font-bold wrap-anywhere sm:text-4xl">{name}</p>
               {rest.map((line) => (
-                <p key={line} className="text-2xl leading-snug font-bold break-words sm:text-3xl">
+                <p key={line} className="text-2xl leading-snug font-bold wrap-anywhere sm:text-3xl">
                   {line}
                 </p>
               ))}

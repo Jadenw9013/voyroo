@@ -20,9 +20,14 @@ import type { Booking, Item, ItemKind, Todo, Trip, When } from "./types";
  * this version and to phones still running the one before.
  */
 export function upgradeTrip(trip: Trip): Trip {
-  if (!("expenses" in trip) || (Array.isArray(trip.expenses) && trip.expenses.length)) return trip;
+  // Never synthesize a planned count from membership. Optional planning arrays
+  // are empty when absent and are preserved across classic readers and replay.
+  const emptyCosts = Array.isArray(trip.estimates) && !trip.estimates.length;
+  const emptyExpenses = Array.isArray(trip.expenses) && !trip.expenses.length;
+  if (!emptyCosts && !emptyExpenses) return trip;
   const next = { ...trip };
-  delete next.expenses;
+  if (emptyExpenses) delete next.expenses;
+  if (emptyCosts) delete next.estimates;
   return next;
 }
 

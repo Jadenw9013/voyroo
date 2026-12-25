@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { tripDays } from "@/domain/derive";
-import { hasCoords, stopsFor } from "@/domain/geo";
+import { groundLine, hasCoords, stopsFor } from "@/domain/geo";
 import { weekday } from "@/domain/time";
 import type { Trip } from "@/domain/types";
 import { DayChip, GroupCard, MapPlaceholder, PinCard, toPin, useLazyCanvas } from "../map/TripMap";
@@ -19,21 +19,16 @@ export function ShareMap({ trip, photo }: { trip: Trip; photo: { tripId: string;
   const [group, setGroup] = useState<string[] | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const stops = useMemo(() => stopsFor(trip, day ?? undefined), [trip, day]);
-  const located = stops.filter((s) => hasCoords(s.item.place));
+  const located = stops.filter((s) => hasCoords(s.place));
   const pins = useMemo(() => located.map((s, i) => toPin(s, day ? i + 1 : undefined, trip, !day)), [located, day, trip]);
   const frame = useMemo(() => {
     const onGround = pins.filter((p) => p.kind !== "flight");
     return onGround.length ? onGround : pins;
   }, [pins]);
-  const route = useMemo(() => {
-    if (!day || pins.length < 2) return null;
-    const pts: [number, number][] = [];
-    for (const p of pins) if (!pts.length || pts.at(-1)![0] !== p.lng || pts.at(-1)![1] !== p.lat) pts.push([p.lng, p.lat]);
-    return pts.length > 1 ? pts : null;
-  }, [pins, day]);
+  const route = useMemo(() => day ? groundLine(stops) : null, [stops, day]);
   const { Canvas, failed, setFailed } = useLazyCanvas(box, pins.length > 0);
-  const selectedStop = selected ? located.find((s) => s.item.id === selected) : undefined;
-  const groupStops = group ? located.filter((s) => group.includes(s.item.id)) : [];
+  const selectedStop = selected ? located.find((s) => s.key === selected) : undefined;
+  const groupStops = group ? located.filter((s) => group.includes(s.key)) : [];
   const withToken = (src: string) => (src.startsWith("/api/photo?") ? `${src}&trip=${encodeURIComponent(photo.tripId)}&token=${photo.token}` : src);
 
   /** Unfold the stop in the day list and bring it into view. */
@@ -91,7 +86,7 @@ export function ShareMap({ trip, photo }: { trip: Trip; photo: { tripId: string;
         {(selectedStop || groupStops.length > 0) && (
           <div className="absolute inset-x-2 bottom-9 z-20">
             {selectedStop ? (
-              <PinCard stop={selectedStop} trip={trip} photo={withToken} onClose={() => setSelected(null)} onOpen={() => openStop(selectedStop.item.id)} />
+              <PinCard stop={selectedStop} trip={trip} photo={withToken} onClose={() => setSelected(null)} onOpen={() => openStop(selectedStop.item.id + (selectedStop.part === "end" ? "-end" : ""))} />
             ) : (
               <GroupCard stops={groupStops} trip={trip} onClose={() => setGroup(null)} onChoose={(id) => (setGroup(null), setSelected(id))} />
             )}

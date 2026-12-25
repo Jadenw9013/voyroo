@@ -1,5 +1,5 @@
 /* eslint-disable @next/next/no-img-element -- pictures come through our own photo and thumbnail routes */
-import type { ItemKind } from "@/domain/types";
+import type { ItemKind, Journey } from "@/domain/types";
 import { KIND_LABEL } from "./badges";
 import { Icon, KIND_ICON } from "./Icon";
 
@@ -22,11 +22,12 @@ import { Icon, KIND_ICON } from "./Icon";
 /** Kinds whose row shows the place's picture. */
 export const PICTURED: ReadonlySet<ItemKind> = new Set(["stay", "activity", "food"]);
 
-export function StopMedia({ kind, src }: { kind: ItemKind; src?: string | null }) {
+export function StopMedia({ kind, src, mode }: { kind: ItemKind; src?: string | null; mode?: Journey["mode"] }) {
+  const icon = mode && mode !== "flight" && mode !== "other" ? mode : KIND_ICON[kind];
   if (!src || !PICTURED.has(kind)) {
     return (
       <span className="chip relative flex size-(--itinerary-thumb) shrink-0 items-center justify-center rounded-sm border border-line text-muted" title={KIND_LABEL[kind]}>
-        <Icon name={KIND_ICON[kind]} className="size-5" />
+        <Icon name={icon} className="size-5" />
       </span>
     );
   }
