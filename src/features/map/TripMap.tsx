@@ -258,7 +258,7 @@ export function TripMap({ variant, go, day, itemId, fullScreen = false, onClose,
 
   const place = async (at: LatLng) => {
     if (!pickItem) return;
-    const r = await apply([{ op: "item.update", id: pickItem.item.id, set: stopPatch(pickItem, { lat: roundCoord(at.lat), lng: roundCoord(at.lng) }) }], { message: `Pinned ${titleOf(pickItem)} on the map` });
+    const r = await apply([{ op: "item.update", id: pickItem.item.id, set: stopPatch(pickItem, { lat: roundCoord(at.lat), lng: roundCoord(at.lng) }) }], { message: `Pinned ${pickItem.item.journey ? titleOf(pickItem) : pickItem.item.title} on the map` });
     if (r.ok) {
       setPicking(null);
       setSelected(pickItem.key);
