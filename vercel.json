@@ -2,6 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "feat/group-trip-proposals": false,
+      "feat/planning-compatibility": false,
       "chore/recap-vercel-audit": false,
       "feat/recap-quality-evaluation": false,
       "docs/memories-recap-plan": false

@@ -320,6 +320,26 @@ export function applyOp(trip: Trip, op: Op): { trip: Trip; inverse: Op[] } {
       if (!rest.length) delete next.packing;
       return { trip: next, inverse: [{ op: "pack.add", entry, index } as Op] };
     }
+    case "estimate.add": {
+      const list = trip.estimates ?? [];
+      if (list.some(e => e.id === op.estimate.id)) throw new OpError("duplicate", "That estimate already exists.");
+      return { trip: { ...trip, estimates: insertAt(list, op.estimate, op.index) }, inverse: [{ op: "estimate.remove", id: op.estimate.id }] };
+    }
+    case "estimate.update":
+    case "estimate.remove": {
+      const list = trip.estimates?.slice() ?? [];
+      const index = list.findIndex(e => e.id === op.id);
+      if (index < 0) throw new OpError("missing", "That estimate is no longer on the trip.");
+      const estimate = list[index];
+      if (op.op === "estimate.remove") {
+        list.splice(index, 1);
+        const next = { ...trip, estimates: list } as Trip;
+        if (!list.length) delete next.estimates;
+        return { trip: next, inverse: [{ op: "estimate.add", estimate, index }] };
+      }
+      list[index] = mergeOne(estimate, op.set) as typeof estimate;
+      return { trip: { ...trip, estimates: list }, inverse: [{ op: "estimate.update", id: op.id, set: inversePatch(estimate, op.set, new Set()) }] };
+    }
     case "trip.update": {
       const next: Obj = { ...trip };
       for (const [k, v] of Object.entries(op.set)) {
@@ -549,6 +569,12 @@ export function describeOp(before: Trip, op: Op): string {
       if (!entry || entry.kind === "personal") return "removed something from their own packing list";
       return `removed ${quote(entry.text)} from the packing list`;
     }
+    case "estimate.add":
+      return "added a budget estimate";
+    case "estimate.update":
+      return "updated a budget estimate";
+    case "estimate.remove":
+      return "removed a budget estimate";
     case "trip.update":
       if (Object.keys(op.set).every((k) => k === "essentials")) return op.set.essentials === null ? "cleared the trip essentials" : "updated the trip essentials";
       return "updated the trip details";

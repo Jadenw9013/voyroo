@@ -36,7 +36,7 @@ const Short = z.string().trim().min(1).max(200);
 const Text = z.string().trim().max(5000);
 const Line = z.string().trim().max(300);
 
-export const WhenSchema = z.object({ date: DateStr, time: TimeStr.optional(), tz: Zone.optional() }).strict();
+export const WhenSchema = z.object({ date: DateStr, time: TimeStr.optional(), tz: Zone.optional(), fold: z.enum(["earlier", "later"]).optional() }).strict();
 
 export const PlaceSchema = z
   .object({
@@ -112,8 +112,54 @@ export const CommentSchema = z
 
 export const ItemKindSchema = z.enum(["stay", "flight", "transport", "activity", "food", "other"]);
 
+const Count = z.number().int().min(1).max(500);
+const Duration = z.number().int().min(0).max(43200);
+export const JourneySchema = z.object({
+  mode: z.enum(["flight", "train", "van", "car", "bus", "boat", "walk", "other"]),
+  origin: PlaceSchema.optional(), destination: PlaceSchema.optional(), service: Short.optional(),
+  departureTerminal: Line.optional(), arrivalTerminal: Line.optional(), pickup: Line.optional(),
+  target: WhenSchema.optional(), durationMin: Duration.optional(), durationMax: Duration.optional(),
+  bundleId: Id.optional(), transfer: Text.optional(), afterId: Id.optional(), overnight: z.boolean().optional(),
+}).strict().refine(j => j.durationMin === undefined || j.durationMax === undefined || j.durationMin <= j.durationMax, "Check the travel time range.");
+export const StaySchema = z.object({
+  unit: Line.optional(), rooms: Count.optional(), occupancy: Count.optional(), requestedBeds: Count.optional(),
+  beds: z.array(z.object({ type: Short, count: Count }).strict()).max(30).optional(),
+  meals: Line.optional(), terms: Text.optional(), sharing: Line.optional(), checkIn: WhenSchema.optional(), checkOut: WhenSchema.optional(),
+}).strict();
+const Stage = z.enum(["proposed", "requested", "todo", "booked", "cancelled"]);
+const Appointment = z.object({
+  journey: JourneySchema, stay: StaySchema, city: Short, stage: Stage, freeTime: z.boolean(), sourceId: Id,
+});
+const Preparation = z.object({
+  due: WhenSchema, dependsOn: z.array(Id).max(100), source: Line, checkedOn: DateStr, nextAction: Line, sourceId: Id,
+});
+const Cost = z.number().min(0).max(10_000_000);
+const EstimateFields = z.object({
+  title: Short, currency: Currency, basis: z.enum(["person", "group", "vehicle", "room-night", "day", "person-day"]),
+});
+const EstimateDetails = z.object({
+  low: Cost, high: Cost, quantity: z.number().int().positive().max(10000), category: Short,
+  optional: z.boolean(), source: Line, checkedOn: DateStr, itemId: Id, bundleId: Id, includedIn: Id,
+  minPeople: Count, note: Text, sourceId: Id, scope: Line,
+});
+export const EstimateSchema = EstimateFields.extend({ id: Id, ...EstimateDetails.partial().shape }).strict()
+  .refine(e => e.high === undefined || (e.low !== undefined && e.high >= e.low), "Check the price range.");
+export const PlanningRateSchema = z.object({ from: Currency, to: Currency, rate: z.number().positive().max(1000000), on: DateStr }).strict()
+  .refine(r => r.from !== r.to, "Choose two different currencies.");
+const Planning = z.object({
+  plannedCount: Count, ptoDays: z.number().int().min(0).max(3660), route: z.array(Short).max(100),
+  planningFx: z.array(PlanningRateSchema).max(100), exclusions: Text,
+});
+
+function clearable<T extends z.ZodRawShape>(shape: T) {
+  return Object.fromEntries(Object.entries(shape).map(([key, value]) => [key, z.nullable(value)])) as { [K in keyof T]: z.ZodNullable<T[K]> };
+}
+const EstimatePatch = EstimateFields.extend(clearable(EstimateDetails.shape)).partial().strict()
+  .refine(p => Object.keys(p).length > 0, "No fields to change");
+
 export const ItemSchema = z
   .object({
+    ...Appointment.partial().shape,
     id: Id,
     kind: ItemKindSchema,
     title: Short,
@@ -136,6 +182,7 @@ export const ItemSchema = z
 
 export const TodoSchema = z
   .object({
+    ...Preparation.partial().shape,
     id: Id,
     text: Line.min(1),
     done: z.boolean(),
@@ -253,6 +300,8 @@ export const EssentialsPatch = z
 
 export const TripSchema = z
   .object({
+    ...Planning.partial().shape,
+    estimates: z.array(EstimateSchema).max(500).optional(),
     schema: z.literal(2),
     id: Id,
     name: Short,
@@ -316,6 +365,7 @@ export const BookingPatch = z
 
 export const ItemPatch = z
   .object({
+    ...clearable(Appointment.shape),
     kind: ItemKindSchema,
     title: Short,
     start: WhenSchema.nullable(),
@@ -334,7 +384,8 @@ export const ItemPatch = z
   .refine((p) => Object.keys(p).length > 0, "No fields to change");
 
 export const TodoPatch = z
-  .object({ text: Line.min(1), done: z.boolean(), who: FirstName.nullable(), itemId: Id.nullable(), note: Line.nullable() })
+  .object({
+    ...clearable(Preparation.shape), text: Line.min(1), done: z.boolean(), who: FirstName.nullable(), itemId: Id.nullable(), note: Line.nullable() })
   .partial()
   .strict()
   .refine((p) => Object.keys(p).length > 0, "No fields to change");
@@ -357,6 +408,7 @@ export const PackPatch = z
 
 export const TripPatch = z
   .object({
+    ...clearable(Planning.shape),
     name: Short,
     destination: Short,
     startDate: DateStr,
@@ -415,6 +467,9 @@ export const OpSchema = z.discriminatedUnion("op", [
   // One person's tick, so two people packing at once don't overwrite each other.
   z.object({ op: z.literal("pack.check"), id: Id, who: FirstName, packed: z.boolean() }).strict(),
   z.object({ op: z.literal("pack.remove"), id: Id }).strict(),
+  z.object({ op: z.literal("estimate.add"), estimate: EstimateSchema, index }).strict(),
+  z.object({ op: z.literal("estimate.update"), id: Id, set: EstimatePatch }).strict(),
+  z.object({ op: z.literal("estimate.remove"), id: Id }).strict(),
   z.object({ op: z.literal("trip.update"), set: TripPatch }).strict(),
   z.object({ op: z.literal("expense.add"), expense: ExpenseSchema, index, expectedPayment }).strict(),
   z.object({ op: z.literal("expense.update"), id: Id, set: ExpensePatch }).strict(),
