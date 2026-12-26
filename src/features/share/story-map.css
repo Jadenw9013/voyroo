@@ -1,0 +1,105 @@
+.story-map {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  background: linear-gradient(124deg, #9ccecc, #6eb8be 95%);
+  color: #153b3d;
+  font-family: var(--font-atkinson, system-ui), sans-serif;
+  text-shadow: none;
+  text-transform: none;
+  letter-spacing: 0;
+  text-align: start;
+}
+.story-map > svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.story-map-land {
+  fill: #f3ebd0;
+}
+.story-map-lakes {
+  fill: #81c0c3;
+}
+.story-map-rivers {
+  stroke: #72b8be;
+  stroke-width: 1.25;
+  fill: none;
+}
+.story-map-borders {
+  stroke: #9b967e;
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  fill: none;
+}
+.story-map-north,
+.story-map-scale,
+.story-map-place {
+  fill: #163a3c;
+}
+.story-map-place {
+  paint-order: stroke;
+  stroke: #fff9e7;
+  stroke-width: 4;
+  stroke-linejoin: round;
+}
+.story-map-featured {
+  fill: #fffdf4;
+}
+.story-map-empty {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 90%;
+  width: max-content;
+  border-radius: 0.2rem;
+  padding: 0.35rem 0.7rem;
+  text-align: center;
+  font-weight: 650;
+  background: #fff9e7;
+  color: #173e3e;
+}
+.story-map .story-map-credit {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 1rem;
+  min-height: 40px;
+  color: #123837;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.story-map .story-map-credit[data-dense="true"] {
+  min-height: 24px;
+  font-size: 12px;
+  padding-inline: 0.5rem;
+}
+.story-map-credit:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+  background: #fffcf1;
+}
+@media (forced-colors: active) {
+  .story-map {
+    forced-color-adjust: none;
+  }
+}
+@media print {
+  .story-map {
+    print-color-adjust: exact;
+  }
+}
