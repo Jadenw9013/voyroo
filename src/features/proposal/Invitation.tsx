@@ -2,7 +2,10 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { covers, type Proposal } from "@/domain/pitch";
+import type { Proposal } from "@/domain/pitch";
+import { proposalCover, proposalPhoto } from "@/domain/proposalMedia";
+import { cityPoint, routePoints } from "@/domain/storyGeography";
+import { StoryFrame, Credits } from "@/features/share/StoryFrame";
 import { range } from "@/domain/budget";
 import { addDays, dayRange, daysBetween, formatDay, formatTime, tripDates } from "@/domain/time";
 import type { FeedbackContext } from "@/domain/proposal";
@@ -15,13 +18,14 @@ import "./invitation.css";
 type Respond = (context?: FeedbackContext) => void;
 function Cover({ p }: { p: Proposal }) {
   const [failed, setFailed] = useState("");
-  const choice = covers[p.cover];
+  const choice = proposalCover(p);
   return (
     <div className="invite-photo">
-      {choice.src && failed !== choice.src ? (
+      {choice?.src.startsWith("/places/") && failed !== choice.src && <Credits />}
+      {choice?.src && failed !== choice.src ? (
         <Image
           src={choice.src}
-          alt=""
+          alt={choice.label}
           width={1360}
           height={760}
           unoptimized
@@ -65,6 +69,14 @@ function Story({
   const last = slides.length - 1,
     at = Math.min(index, last);
   const frame = slides[at];
+  const photo = frame.cover ? proposalCover(p) : frame.stop ? proposalPhoto(p, frame.stop) : undefined;
+  const active = frame.stop ? (cityPoint(photo?.label ?? "") ?? cityPoint(frame.stop.city ?? "")) : undefined;
+  const points = routePoints([
+    ...p.route,
+    ...slides.flatMap((s) => (s.stop ? [proposalPhoto(p, s.stop)?.label || s.stop.city || ""] : [])),
+  ]);
+  if (active && !points.some((pt) => pt.id === active.id)) points.push(active);
+  const estimate = frame.estimate;
   const move = (n: number) => {
     setPlaying(false);
     setIndex(Math.max(0, Math.min(n, last)));
@@ -125,21 +137,48 @@ function Story({
         </button>
       </div>
       <div className="story-body" key={at} aria-live="polite" aria-atomic="true">
-        {frame.cover && <Cover p={p} />}
-        {!frame.cover && (
-          <div className="story-route" aria-hidden="true">
-            <LogoMark />
-            <div className="story-rule" />
-            <span>{at === last ? "RSVP" : String(at).padStart(2, "0")}</span>
-          </div>
-        )}
-        <div className="p-6 sm:p-9">
-          <p className="font-semibold text-accent">{frame.label}</p>
-          <h2 className="display-heading my-3 text-balance">{frame.title}</h2>
-          <p className="text-lg text-muted">{frame.text}</p>
-          <div className="flex flex-wrap gap-2">
+        <StoryFrame
+          title={frame.title}
+          label={frame.label}
+          text={frame.text}
+          points={frame.calendar || (frame.stop && !active) ? [] : points}
+          date={frame.stop ? frame.stop.date : frame.days?.[0] || p.startDate}
+          through={frame.days ? undefined : p.endDate}
+          cover={frame.cover}
+          route={frame.route}
+          photo={photo?.src}
+          caption={photo?.label}
+          focus={frame.cover ? p.focus : 50}
+          active={active}
+          illustration={
+            estimate && estimate.lines.length ? (
+              <div className="story-costs">
+                <h3>Estimated costs</h3>
+                {estimate.lines.map((line) => (
+                  <div key={line.id}>
+                    <span>
+                      {line.title}
+                      {line.optional ? " · Optional" : ""}
+                      {line.minPeople ? " · Minimum " + line.minPeople : ""}
+                    </span>
+                    <strong>
+                      {line.low !== undefined && line.high !== undefined
+                        ? range(line.low, line.high, line.currency) +
+                          " " +
+                          line.currency +
+                          " " +
+                          (line.groupRate ? "total" : "each")
+                        : "Price needed"}
+                    </strong>
+                  </div>
+                ))}
+              </div>
+            ) : undefined
+          }
+        >
+          <div className="flex flex-wrap gap-x-2">
             {frame.days?.map((day) => (
-              <button type="button" key={day} onClick={() => onClose(day)} className={btn.quiet + " underline"}>
+              <button type="button" key={day} onClick={() => onClose(day)} className="folio-toggle">
                 {formatDay(day)}
                 <Icon name="chevronRight" className="size-4" />
               </button>
@@ -159,7 +198,7 @@ function Story({
               </button>
             </div>
           )}
-        </div>
+        </StoryFrame>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-1 border-t border-line p-3">
         <button type="button" className={btn.quiet} aria-label="Previous slide" disabled={at === 0} onClick={() => move(at - 1)}>

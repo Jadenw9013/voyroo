@@ -51,6 +51,7 @@ test("share a view-only itinerary without sign-up, then revoke it", async ({ pag
   // The seed has stays and activities. Supply a meal even when the dinner tests haven't run.
   const update = await page.request.post("/api/t/guatemala/ops", { data: { key: "sharing_setup", ops: [
     { op: "trip.update", set: { notes: "PRIVATE-NOTE-NOT-FOR-PRESENTATION" } },
+    { op: "item.add", item: { id: "i_sharing_arch", kind: "activity", title: "Walk to Santa Catalina Arch", start: { date: "2026-11-24", time: "09:00" }, place: { name: "Santa Catalina Arch" } } },
     { op: "item.add", item: { id: "i_sharing_lunch", kind: "food", title: "Lunch at the market", start: { date: "2026-11-24", time: "12:00" }, place: { name: "Mercado Central" } } },
   ] } });
   expect(update.ok()).toBe(true);
@@ -117,9 +118,13 @@ test("share a view-only itinerary without sign-up, then revoke it", async ({ pag
     await expect(show.getByRole("button", { name: "Previous slide" })).toBeDisabled();
     await show.getByRole("button", { name: "Next slide" }).click();
     await expect(show.getByRole("heading")).not.toHaveText(trip.name);
-    await expect(show.locator("img")).toHaveAttribute("src", /&trip=guatemala&token=[a-f0-9]{64}$/);
-    await expect.poll(() => show.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await expect(show.getByRole("img", {name:/Map of/})).toBeVisible();
+    await show.getByRole("button", { name: /Santa Catalina Arch/ }).first().click();
+    await expect(show.locator("img.folio-photo")).toHaveAttribute("src", "/places/antigua.jpg");
+    await expect.poll(() => show.locator("img.folio-photo").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
     await viewer.screenshot({ path: testInfo.outputPath("slideshow-mobile.png"), animations: "disabled" });
+    await viewer.keyboard.press("ArrowLeft");
+    await expect(show.getByRole("heading")).toHaveText("On the map");
     await viewer.keyboard.press("ArrowLeft");
     await expect(show.getByRole("heading")).toHaveText(trip.name);
     await viewer.keyboard.press("End");
@@ -133,8 +138,10 @@ test("share a view-only itinerary without sign-up, then revoke it", async ({ pag
     expect(targets.map((href) => trip.items.find((item) => href === `#item-${item.id}`)?.kind).sort()).toEqual(["activity", "food", "stay"]);
     const rail = highlights.locator("ul");
     expect(await rail.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-    const featurePhoto = cards.first().locator("img");
+    const featurePhoto = cards.filter({ hasText: "Santa Catalina Arch" }).locator("img");
     await expect(featurePhoto).toHaveAttribute("src", /&trip=guatemala&token=[a-f0-9]{64}$/);
+    const authorizedPhoto = (await featurePhoto.getAttribute("src"))!;
+    expect((await guest.request.get(authorizedPhoto)).status()).toBe(200);
     await highlights.evaluate((section) => section.scrollIntoView());
     await expect.poll(() => featurePhoto.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
     await viewer.screenshot({ path: testInfo.outputPath("highlights-mobile.png") });
@@ -207,6 +214,7 @@ test("share a view-only itinerary without sign-up, then revoke it", async ({ pag
     await sheet.getByRole("button", { name: "Turn off viewing link", exact: true }).click();
     await expect(sheet.getByRole("button", { name: "Create viewing link", exact: true })).toBeEnabled();
     await expect(viewer.getByRole("heading", { name: "This viewing link is unavailable." })).toBeVisible({ timeout: 20_000 });
+    expect((await guest.request.get(authorizedPhoto)).status()).toBe(204);
     await expect(show).toHaveCount(0);
   } finally { await guest.close(); }
   await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => { throw new Error("blocked"); } } }));

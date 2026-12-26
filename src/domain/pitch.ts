@@ -3,14 +3,10 @@ import { budget, sizing } from "./budget";
 import { Id, WhenSchema } from "./schema";
 import { daysBetween, isDate, isTime } from "./time";
 import type { Trip } from "./types";
+import { destinationPhoto } from "./proposalMedia";
 
-export const covers = {
-  route: { title: "Route & dates", src: "" },
-  wing: { title: "From the air", src: "/flight-sunset-wing.jpg" },
-  lake: { title: "Lake Atitlán", src: "/lake-atitlan-hero.jpg" },
-  volcano: { title: "Guatemala at night", src: "/volcano-sidebar-night.jpg" },
-  sunset: { title: "Guatemala at sunset", src: "/guatemala-hero-sunset.jpg" },
-};
+export { covers } from "./proposalMedia";
+
 export const questionLabels = {
   pto: "Dates and time off",
   budget: "Budget comfort",
@@ -29,7 +25,7 @@ const common = {
   title: headline,
   summary: copy,
   caveat: copy,
-  cover: z.enum(["route", "wing", "lake", "volcano", "sunset"]),
+  cover: z.enum(["destination", "route", "wing", "lake", "volcano", "sunset"]),
   focus: z.number().int().min(0).max(100),
   deadline: WhenSchema.optional(),
   questions: z
@@ -195,7 +191,7 @@ export function defaultProposalSettings(trip: Trip): ProposalSettings {
     route,
     ptoDays: trip.ptoDays ?? weekdays(trip),
     inferredPto: trip.ptoDays === undefined,
-    cover: /guatemala/i.test(trip.destination) ? "lake" : visible.some((i) => i.kind === "flight") ? "wing" : "route",
+    cover: destinationPhoto(route) ? "destination" : "route",
     focus: 50,
     highlightIds: highlights.map((i) => i.id),
     optionalIds: possible,

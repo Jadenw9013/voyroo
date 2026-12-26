@@ -54,10 +54,14 @@ export interface Frame {
   text: string;
   days?: string[];
   cover?: boolean;
+  route?: boolean;
+  calendar?: boolean;
+  stop?: Proposal["stops"][number];
+  estimate?: NonNullable<Proposal["budget"]>[number];
 }
 export function storyboard(p: Proposal) {
   const slides: Frame[] = [{ label: "You’re invited", title: p.title, text: tripDates(p), cover: true }];
-  if (p.route.length) slides.push({ label: "Our route", title: p.route.join(" → "), text: p.summary });
+  if (p.route.length) slides.push({ route: true, label: "Our route", title: p.route.join(" → "), text: p.summary });
   const selected = p.highlights.map((id) => p.stops.find((s) => s.id === id)).filter((s): s is Proposal["stops"][number] => !!s);
   const training = (s: Proposal["stops"][number]) => /\b(training|practice|kung fu|martial arts)\b/i.test(s.title) && !s.optional;
   const sessions = [...new Set(p.stops.filter(training).flatMap((s) => (s.date ? [s.date] : [])))].sort();
@@ -66,6 +70,7 @@ export function storyboard(p: Proposal) {
     if (training(s) && sessions.length > 1) {
       if (!combined)
         slides.push({
+          calendar: true,
           label: "Daily practice",
           title: (sessions.length === 2 ? "Two" : sessions.length) + " days of training",
           text: s.city || "See the sessions on each day.",
@@ -74,15 +79,21 @@ export function storyboard(p: Proposal) {
       combined = true;
     } else
       slides.push({
+        stop: s,
         label: s.optional ? "Optional idea" : s.city || "A highlight",
         title: s.title,
         text: s.time ? formatTime(s.time) + " local time" : "",
         days: s.date ? [s.date] : [],
       });
   }
-  slides.push({ label: "Time away", title: commitment(p), text: tripDates(p) });
+  slides.push({ calendar: true, label: "Time away", title: commitment(p), text: tripDates(p) });
   for (const b of p.budget ?? [])
-    slides.push({ label: "Estimate for " + b.basis, title: priceText(b), text: b.note || "Optional plans cost extra." });
+    slides.push({
+      estimate: b,
+      label: "Estimate for " + b.basis,
+      title: priceText(b),
+      text: b.note || "Optional plans cost extra.",
+    });
   if (p.caveat) slides.push({ label: "Still to confirm", title: p.caveat, text: "We’ll settle this before booking." });
   slides.push({
     label: p.title,

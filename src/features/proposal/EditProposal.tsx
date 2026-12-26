@@ -1,6 +1,9 @@
 "use client";
 
+import Image from "next/image";
+import { useState } from "react";
 import { useTrip } from "@/client/store";
+import { proposalCover } from "@/domain/proposalMedia";
 import { covers, defaultProposalSettings, questionLabels, type ProposalSettings } from "@/domain/pitch";
 import { formatDay, isZone, tripDates, wallTimeIssue } from "@/domain/time";
 import { btn, field, label } from "@/ui/kit";
@@ -12,6 +15,76 @@ const toggle = <T,>(list: T[], k: T) => (list.includes(k) ? list.filter((q) => q
 const choice = "flex min-h-11 items-center gap-3 py-1 text-base";
 const check = "size-5 shrink-0 accent-accent";
 const disclosure = "min-h-12 cursor-pointer py-3 text-lg font-bold";
+function CoverPicker({ settings, update }: { settings: Settings; update: (next: Partial<Settings>) => void }) {
+  const [failed, setFailed] = useState("");
+  const { route, cover, focus } = settings;
+  const choices = (Object.keys(covers) as Settings["cover"][]).filter(
+    (key) => key === "route" || key === cover || proposalCover({ route, cover: key }),
+  );
+  const photo = proposalCover({ route, cover });
+  const visible = photo && photo.src !== failed;
+  return (
+    <div className="min-w-0 space-y-3">
+      <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
+        <label className={label}>
+          Cover
+          <select className={field} value={cover} onChange={(e) => update({ cover: e.target.value as Settings["cover"] })}>
+            {choices.map((key) => (
+              <option key={key} value={key}>
+                {covers[key].title}
+              </option>
+            ))}
+          </select>
+        </label>
+        {visible && (
+          <label className={label}>
+            Vertical crop · {focus}%
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={focus}
+              className="min-h-11 w-full accent-accent"
+              onChange={(e) => update({ focus: +e.target.value })}
+            />
+          </label>
+        )}
+      </div>
+      {visible ? (
+        <figure>
+          <Image
+            src={photo.src}
+            alt=""
+            width={1360}
+            height={760}
+            unoptimized
+            onError={() => setFailed(photo.src)}
+            className="aspect-video w-full rounded-xl object-cover"
+            style={{ objectPosition: "center " + focus + "%" }}
+          />
+          <figcaption className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 text-sm text-muted">
+            <span>{photo.label}</span>
+            {photo.credit && (
+              <a
+                className="inline-block py-1 underline underline-offset-4"
+                href="/places/credits.html"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Photo credits
+              </a>
+            )}
+          </figcaption>
+        </figure>
+      ) : cover !== "route" ? (
+        <p className="text-sm text-muted" role="status">
+          This photo is unavailable for your route. Guests will see the route and dates.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function EditProposal({ settings: s, change }: { settings: Settings; change: (next: Settings) => void }) {
   const { trip } = useTrip();
   const template = defaultProposalSettings(trip);
@@ -38,47 +111,26 @@ export function EditProposal({ settings: s, change }: { settings: Settings; chan
           Proposal title
           <input required className={field} maxLength={200} value={s.title} onChange={(e) => update({ title: e.target.value })} />
         </label>
-        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
-          <label className={label}>
-            Cover
-            <select className={field} value={s.cover} onChange={(e) => update({ cover: e.target.value as Settings["cover"] })}>
-              {Object.entries(covers).map(([k, c]) => (
-                <option key={k} value={k}>
-                  {c.title}
-                </option>
-              ))}
-            </select>
-          </label>
-          {s.cover !== "route" && (
-            <label className={label}>
-              Vertical crop · {s.focus}%
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={s.focus}
-                className="min-h-11 w-full accent-accent"
-                onChange={(e) => update({ focus: +e.target.value })}
-              />
-            </label>
-          )}
-        </div>
         <label className={label}>
           Route · separate cities with arrows or commas
           <input
             className={field}
             key={s.route.join("|")}
             defaultValue={s.route.join(" → ")}
-            onBlur={(e) =>
+            onBlur={(e) => {
+              const value = e.target.value.trim();
+              // Keep existing qualified names such as “Krabi, Thailand” intact on focus and blur.
+              if (value === s.route.join(" → ")) return;
               update({
-                route: e.target.value
+                route: value
                   .split(/→|->|,/)
                   .map((t) => t.trim())
                   .filter(Boolean),
-              })
-            }
+              });
+            }}
           />
         </label>
+        <CoverPicker settings={s} update={update} />
         <label className={label}>
           Why go?
           <textarea
