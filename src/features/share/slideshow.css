@@ -20,7 +20,9 @@ html:has(.trip-slides-viewer[open]) {
 .trip-slides-stage {
   --inset: clamp(0.85rem, 3vw, 3rem);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
+  container: slides / inline-size;
   height: 100%;
   width: 100%;
   max-width: 110rem;
@@ -89,7 +91,7 @@ html:has(.trip-slides-viewer[open]) {
 .trip-slides-viewer .trip-slides-next:focus-visible {
   outline-color: white;
 }
-@media (max-width: 38rem) {
+@container slides (max-width: 38rem) {
   .trip-slides-brand {
     display: none;
   }
@@ -98,6 +100,69 @@ html:has(.trip-slides-viewer[open]) {
   }
   .trip-slides-navigation {
     gap: 0.45rem;
+  }
+}
+/* Text zoom changes the available line length even on a wide CSS viewport. */
+@container slides (max-width: 23rem) {
+  .trip-slides-toolbar,
+  .trip-slides-navigation {
+    padding-inline: 10px;
+    padding-block: max(8px, env(safe-area-inset-bottom));
+  }
+  .trip-slides-toolbar {
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-bottom: 8px;
+  }
+  .trip-slides-toolbar .flex {
+    gap: 6px;
+    min-width: 0;
+  }
+  .trip-slides-toolbar .tnum {
+    white-space: nowrap;
+  }
+  .trip-slides-control,
+  .trip-slides-next,
+  .trip-slides-navigation > :first-child {
+    min-width: 44px;
+    padding: 6px 10px;
+    gap: 4px;
+    overflow-wrap: anywhere;
+  }
+  .trip-slides-toolbar button {
+    padding: 5px;
+  }
+  .trip-slides-control svg,
+  .trip-slides-next svg {
+    width: 23px;
+    height: 23px;
+  }
+  .trip-slides-navigation {
+    gap: 6px;
+  }
+  .trip-slides-toolbar .trip-slides-control > span,
+  .trip-slides-toolbar .trip-preview-note {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+@container slides (max-width: 16rem) {
+  .trip-slides-next svg,
+  .trip-slides-navigation > :first-child svg {
+    display: none;
+  }
+  .trip-slides-navigation .trip-slides-control[aria-label="Previous slide"] {
+    padding: 4px;
+  }
+  .trip-slides-navigation {
+    padding-inline: 6px;
+  }
+  .trip-slides-next,
+  .trip-slides-navigation > :first-child {
+    padding-inline: 6px;
   }
 }
 @media (max-height: 32rem) {

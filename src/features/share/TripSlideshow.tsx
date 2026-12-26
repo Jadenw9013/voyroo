@@ -160,7 +160,7 @@ export function Presentation({ slides, onDone }: { slides: Slide[]; onDone?: () 
               </button>
             )}
             {onDone ? (
-              <span className="text-sm font-semibold">Private preview</span>
+              <span className="trip-preview-note text-sm font-semibold">Private preview</span>
             ) : (
               <button type="button" className="trip-slides-control" onClick={() => void copyLink()}>
                 <Icon name="copy" className="size-4" />

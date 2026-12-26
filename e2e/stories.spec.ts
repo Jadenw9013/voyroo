@@ -55,6 +55,8 @@ test("a guest can explore the map, jump to the right scene and recover from brok
       if (out) await view.screenshot({ path: out + "/" + name + ".jpg", quality: 88, animations: "disabled" });
     };
     await view.route("**/api/photo?*", (route) => route.fulfill({ status: 204 }));
+    // Block before navigation so the one-slide preloader cannot warm the image cache.
+    await view.route("**/places/railay.jpg", (route) => route.abort());
     const response = await view.goto(path);
     expect(await response!.text()).not.toContain("NEVER-SHARE-THIS");
     const viewer = view.getByRole("dialog", { name: "Trip slideshow" });
@@ -93,7 +95,6 @@ test("a guest can explore the map, jump to the right scene and recover from brok
     await view.keyboard.press("ArrowRight");
     await expect(viewer.getByRole("link", { name: "Map credits" })).toBeVisible();
     await capture("map-desktop");
-    await view.route("**/places/railay.jpg", (route) => route.abort());
     await viewer.getByRole("button", { name: /Railay Beach/ }).click();
     await expect(heading).toHaveText("Railay Beach");
     await expect(map).toHaveAttribute("aria-label", /Railay Beach \(highlighted\)/);
@@ -105,6 +106,21 @@ test("a guest can explore the map, jump to the right scene and recover from brok
     await expect(viewer.locator(".folio-calendar")).toBeVisible();
     await view.setViewportSize({ width: 320, height: 580 });
     await capture("no-pin");
+    for (const [width, height, zoom] of [
+      [320, 640, 200],
+      [390, 844, 150],
+      [720, 450, 200],
+      [844, 390, 100],
+    ]) {
+      await view.setViewportSize({ width, height });
+      await view.evaluate((value) => {
+        document.documentElement.style.fontSize = value + "%";
+      }, zoom);
+      expect(await viewer.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      for (const name of ["Open trip map", "Copy link", "Close slideshow", "Previous slide", "Next slide"]) {
+        await expect(viewer.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 0.99 });
+      }
+    }
     await view.keyboard.press("Home");
     await view.route("**/places/krabi.jpg", (route) => route.abort());
     await view.reload();

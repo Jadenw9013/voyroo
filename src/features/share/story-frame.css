@@ -289,7 +289,7 @@
 @container folio (max-width: 45rem) {
   .folio-spread {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(clamp(13.5rem, 38dvh, 28rem), 1fr) auto;
+    grid-template-rows: minmax(clamp(180px, 38dvh, 28rem), 1fr) auto;
   }
   .folio-art {
     min-height: 0;
@@ -321,13 +321,47 @@
     padding-bottom: 2.25rem;
   }
   .folio[data-layout="route"] .folio-spread {
-    grid-template-rows: minmax(clamp(16rem, 43dvh, 28rem), 1fr) auto;
+    grid-template-rows: minmax(clamp(210px, 43dvh, 28rem), 1fr) auto;
   }
   .folio[data-layout="route"] .folio-copy {
     padding-top: 1.25rem;
   }
   .folio-key {
     margin-top: 0.8rem;
+  }
+}
+@container folio (max-width: 21rem) {
+  .folio-copy {
+    padding: 1rem min(5cqi, 1.25rem);
+  }
+  .folio-copy h2,
+  .folio-copy h2[data-size="medium"],
+  .folio-copy h2[data-size="small"] {
+    font-size: min(1.95rem, 15cqi);
+  }
+  .folio[data-layout="hero"] h2 {
+    font-size: min(3rem, 17cqi);
+  }
+  .folio-byline {
+    padding: 4px 12px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .folio-byline span {
+    display: none;
+  }
+  .folio-chapter {
+    gap: 8px;
+    letter-spacing: 0;
+  }
+  .folio-chapter::before {
+    width: 16px;
+  }
+  .folio-calendar > div {
+    font-size: min(5cqh, 5.25cqw);
+  }
+  .folio-key button {
+    gap: 10px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
