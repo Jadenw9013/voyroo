@@ -75,6 +75,9 @@ export function Presentation({ slides, onDone }: { slides: Slide[]; onDone?: () 
   }, [playing, index, last]);
 
   function goTo(next: number) {
+    // The route list, map shortcut and page controls unmount on navigation.
+    // Keep subsequent arrow keys inside the dialog when their target disappears.
+    if (!document.activeElement?.closest(".trip-slides-navigation")) dialog.current?.focus({ preventScroll: true });
     setPlaying(false);
     setPosition(Math.max(0, Math.min(next, last)));
   }

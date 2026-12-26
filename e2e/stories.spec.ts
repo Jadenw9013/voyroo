@@ -67,7 +67,7 @@ test("a guest can explore the map, jump to the right scene and recover from brok
     await viewer.getByRole("button", { name: "Open trip map" }).click();
     const map = viewer.getByRole("img", { name: /Map of/ });
     await expect(map).toBeVisible();
-    await expect(viewer.getByRole("link",{name:"Map credits"})).toBeVisible();
+    await expect(viewer.getByRole("link", { name: "Map credits" })).toBeVisible();
     await expect(viewer).not.toContainText("Bag drop");
     await expect(viewer.getByRole("button", { name: /Hong Island/ })).toBeVisible();
     await capture("map-phone");
@@ -91,7 +91,7 @@ test("a guest can explore the map, jump to the right scene and recover from brok
     await expect(photo).toHaveCSS("opacity", "1");
     await capture("cover-desktop");
     await view.keyboard.press("ArrowRight");
-    await expect(viewer.getByRole("link",{name:"Map credits"})).toBeVisible();
+    await expect(viewer.getByRole("link", { name: "Map credits" })).toBeVisible();
     await capture("map-desktop");
     await view.route("**/places/railay.jpg", (route) => route.abort());
     await viewer.getByRole("button", { name: /Railay Beach/ }).click();

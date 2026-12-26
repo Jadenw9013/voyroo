@@ -370,7 +370,7 @@ test("invitation scenes use only the reviewed route and approved highlights", as
       if (request.resourceType() === "image") requested.push(new URL(request.url()).pathname);
     });
     await friend.goto(path);
-    await expect(friend.locator(".invite-photo img")).toHaveAttribute("src", "/places/krabi.jpg");
+    await expect(friend.locator(".invite-photo img")).toHaveJSProperty("src", new URL("/places/krabi.jpg", baseURL).href);
     await friend.getByRole("button", { name: "Play highlights" }).click();
     const dialog = friend.getByRole("dialog", { name: "Trip highlights" });
     const next = dialog.getByRole("button", { name: "Next slide" });

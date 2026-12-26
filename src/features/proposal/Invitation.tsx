@@ -64,6 +64,7 @@ function Story({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const start = useRef<[number, number] | null>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(false);
   const slides = storyboard(p);
   const last = slides.length - 1,
@@ -78,6 +79,7 @@ function Story({
   if (active && !points.some((pt) => pt.id === active.id)) points.push(active);
   const estimate = frame.estimate;
   const move = (n: number) => {
+    if (n >= last || document.activeElement?.closest(".story-body")) stage.current?.focus({ preventScroll: true });
     setPlaying(false);
     setIndex(Math.max(0, Math.min(n, last)));
   };
@@ -101,6 +103,7 @@ function Story({
   }, [at, last, playing, setIndex]);
   const body = (
     <div
+      ref={stage}
       className="story-page"
       data-final={at === last ? "yes" : "no"}
       tabIndex={-1}
