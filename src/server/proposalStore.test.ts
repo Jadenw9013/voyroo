@@ -79,7 +79,7 @@ it.skipIf(!bin)("runs the same CAS and guest-creator races on isolated Redis", a
     // server restart, then a retry with writes paused and re-enabled.
     const owner = "a".repeat(64);
     const trip: Trip = {
-      id: "restart", schema: 2, name: "A weekend", destination: "Islands", startDate: "2032-09-05", endDate: "2032-09-06",
+      id: "restart", schema: 2, name: "A weekend", destination: "Krabi, Thailand", startDate: "2032-09-05", endDate: "2032-09-06",
       currency: "EUR", people: ["Sam"], todos: [], tz: "UTC",
       items: ["Boat tour", "Cliff walk"].map((title, i) => ({ id: "option-" + i, title, kind: "activity", maybe: true })),
       estimates: [{ id: "price", title: "Boat tour", currency: "EUR", itemId: "option-0", low: 45, basis: "person" }],
@@ -110,6 +110,7 @@ it.skipIf(!bin)("runs the same CAS and guest-creator races on isolated Redis", a
     expect(writesEnabled()).toBe(false);
     const restored = await loadProposal(trip.id);
     expect(restored).toEqual(first);
+    expect(restored?.row.proposal.cover).toBe("destination");
     expect(restored?.row.replies[0].answer.activities).toEqual({ [boat.id]: "Yes", [walk.id]: "No" });
     expect(restored?.row.proposal.budget?.[0].lines[0]).toMatchObject({ itemId: boat.id, low: 4500, groupRate: false });
     expect(replay(restored!.row, receipt)).toBe(true);

@@ -1,5 +1,5 @@
 import "server-only";
-import { ProposalSchema, projectProposal, type Proposal, type ProposalSettings } from "@/domain/pitch";
+import { covers, ProposalSchema, projectProposal, type Proposal, type ProposalSettings } from "@/domain/pitch";
 import type { FeedbackContext, ProposalReply } from "@/domain/proposal";
 import { daysBetween, instantOf, isDate } from "@/domain/time";
 import type { Trip } from "@/domain/types";
@@ -15,7 +15,7 @@ export function reviewedProjection(trip: Trip, settings: ProposalSettings): Prop
   const result = ProposalSchema.safeParse(projectProposal(trip, settings));
   if (!result.success) return null;
   const p = result.data;
-  if (!["route", "wing", "lake", "volcano", "sunset"].includes(p.cover)) return null;
+  if (!Object.hasOwn(covers, p.cover)) return null;
   if (p.deadline && (!p.deadline.tz || !p.deadline.time || instantOf(p.deadline, p.deadline.tz) === null)) return null;
   if (!settings.showBudget && p.budget !== undefined) return null;
   const labels = [p.title, p.summary, p.caveat, ...p.route, ...p.stops.flatMap(s => [s.title, s.city ?? ""]),

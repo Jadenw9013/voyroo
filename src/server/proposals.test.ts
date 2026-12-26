@@ -10,7 +10,8 @@ vi.mock("next/headers", () => ({ cookies: async () => ({
 }) }));
 import * as guest from "@/app/api/r/[tripId]/route";
 import * as organizer from "@/app/api/t/[tripId]/proposal/route";
-import { defaultProposalSettings } from "@/domain/pitch";
+import { defaultProposalSettings, ProposalSchema, ProposalSettingsSchema } from "@/domain/pitch";
+import { z } from "zod";
 import { writeAccount, writeSession } from "./auth";
 import { getStore, setStoreForTests } from "./db";
 import { MemoryBackend, TripStore } from "./store";
@@ -81,6 +82,42 @@ describe("proposal permissions", () => {
     await getStore().create({ ...trip, id: "legacy" }, "hash");
     await writeSession({ tripId: "legacy", name: owner.name });
     expect((await organizer.GET(req(), ctx("legacy"))).status).toBe(403);
+  });
+
+  it("keeps destination covers readable on older deployments and respects a later photo-free choice", async () => {
+    const settings = { ...defaultProposalSettings(trip), route: ["Krabi, Thailand"], cover: "destination" };
+    const live = await admin({ action: "publish", key: key(), version: 0, tripVersion: 1, settings });
+    const raw = (await getStore().readProposal(trip.id))!;
+    const record = JSON.parse(raw.payload);
+    const legacy = { cover: z.enum(["route", "wing", "lake", "volcano", "sunset"]) };
+    expect(ProposalSchema.extend(legacy).parse(record.proposal).cover).toBe("route");
+    expect(ProposalSettingsSchema.extend(legacy).parse(record.settings).cover).toBe("route");
+    const friend = await view(live.path!);
+    expect(friend.proposal.cover).toBe("destination");
+    expect(JSON.stringify(friend)).not.toMatch(/destinationCoverRevision|PRIVATE|TOPSECRET|https?:|\.jpg|\.webp/);
+    await view(live.path!, respond());
+    const current = await admin();
+    expect(current.proposal?.cover).toBe("destination");
+    expect(current.settings?.cover).toBe("destination");
+    const updated = await admin({
+      action: "publish", key: key(), version: current.version, tripVersion: 1, settings: { ...settings, cover: "route" },
+    });
+    expect(updated.replies[0].needsReview).toBe(false);
+    expect((await view(live.path!)).proposal.cover).toBe("route");
+    expect(JSON.parse((await getStore().readProposal(trip.id))!.payload)).not.toHaveProperty("destinationCoverRevision");
+  });
+
+  it("ignores a destination marker after a legacy editor publishes a new revision", async () => {
+    const settings = { ...defaultProposalSettings(trip), route: ["Krabi, Thailand"], cover: "destination" };
+    await admin({ action: "publish", key: key(), version: 0, tripVersion: 1, settings });
+    const store = getStore();
+    const raw = (await store.readProposal(trip.id))!;
+    const row = JSON.parse(raw.payload);
+    row.revision++;
+    expect(await store.writeProposal(trip.id, {
+      previous: raw.stamp, owner: owner.id, payload: JSON.stringify(row),
+    })).toBeTruthy();
+    expect((await admin()).proposal?.cover).toBe("route");
   });
 
   it("previews only approved fields, issues a separate capability, and checks it before every 304", async () => {

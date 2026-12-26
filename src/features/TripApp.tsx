@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Image from "next/image";
+import { PlaceImage } from "@/ui/PlaceImage";
 import Link from "next/link";
 import type { TripState } from "@/domain/types";
 import { tripCoverUrl } from "@/domain/links";
@@ -155,7 +155,7 @@ function Sidebar({ active, view, onGo, onFind }: { active: Tab; view: View; onGo
     <aside aria-label="Sidebar" className="fixed top-[calc(4rem+env(safe-area-inset-top))] bottom-0 left-0 z-30 hidden w-56 flex-col overflow-y-auto border-r border-line bg-surface px-3 py-4 md:flex lg:w-64 lg:px-4">
       <button type="button" onClick={() => onGo({ tab: "trip" })} className="flex min-h-14 shrink-0 items-center gap-3 px-1 text-left hover:text-accent">
         <span className="cover-photo relative size-12 shrink-0 overflow-hidden rounded-sm bg-sunken">
-          <Image src={cover} alt="" fill sizes="48px" unoptimized={cover.startsWith("http") || cover.startsWith("/api/")} className="object-cover" />
+          <PlaceImage src={cover} fallback="map" loading="eager" className="absolute inset-0 size-full object-cover" />
         </span>
         <span className="min-w-0">
           <span className="display-heading line-clamp-2 text-xl leading-tight wrap-anywhere">{trip.name}</span>

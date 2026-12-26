@@ -1,4 +1,4 @@
-/* eslint-disable @next/next/no-img-element */
+import { PlaceImage } from "@/ui/PlaceImage";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { previewTrip } from "@/server/preview";
 import { getRouteCache, lookupRoutes } from "@/server/routing";
 import { dayCity, dayNotes, endpoint, endpointName, isLeg, isPlanned, rowPlace } from "@/domain/journey";
+import { placePhoto } from "@/domain/placePhotos";
 import { JourneySummary } from "@/features/travel/JourneySummary";
 import { dayRows, ideas, nightOf, nowNext, phase, rowTitle, stayOn, tripDays, tripToday, type Row } from "@/domain/derive";
 import { drivable, emergencyLines, ESSENTIAL_FIELDS } from "@/domain/essentials";
@@ -25,7 +26,7 @@ import { ShareWeatherCredit, ShareWeatherLine } from "@/features/share/ShareWeat
 import { LegRow, type Shown } from "@/features/travel/Travel";
 import { PreviewUpdates } from "@/features/trip/PreviewUpdates";
 import { PrintTrip } from "@/features/trip/PrintTrip";
-import { presentation, withAccess } from "@/features/share/presentation";
+import { storyCandidate, presentation, withAccess } from "@/features/share/presentation";
 import { TripSlideshow } from "@/features/share/TripSlideshow";
 
 export const metadata: Metadata = { title: "Trip itinerary", robots: { index: false, follow: false }, referrer: "no-referrer" };
@@ -79,7 +80,7 @@ export default async function PreviewPage({ params }: { params: Promise<{ tripId
             <TripSlideshow slides={presentation(trip, now, access)} />
           </div>
           <div className="cover-photo order-first -mx-5 aspect-[5/4] overflow-hidden bg-sunken sm:mx-0 md:order-none md:aspect-[4/3] print:hidden">
-            <img src={withAccess(tripCoverUrl(trip), access)} alt="" decoding="async" fetchPriority="high" className="size-full object-cover" />
+            <PlaceImage src={withAccess(tripCoverUrl(trip), access)} fallback="map" decoding="async" fetchPriority="high" className="size-full object-cover" />
           </div>
         </section>
 
@@ -138,7 +139,7 @@ export default async function PreviewPage({ params }: { params: Promise<{ tripId
               Join to edit
             </a>
           </p>
-          <p>Shared with Voyroo.</p>
+          <p>Shared with Voyroo. <a href="/places/credits.html" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center font-semibold underline">Photo credits</a></p>
         </footer>
       </main>
     </div>
@@ -168,10 +169,11 @@ function TripHighlights({ trip, access }: { trip: Trip; access: Access }) {
   const candidates = trip.items.flatMap((item) => {
     const date = item.start?.date;
     const place = (item.place?.name || item.place?.address)?.trim();
-    if (!date || date < trip.startDate || date > trip.endDate || !place || item.maybe) return [];
+    if (!date || date < trip.startDate || date > trip.endDate || !place || item.maybe || (item.kind !== "stay" && !storyCandidate(item))) return [];
     if (/\b(TBD|TBA|unknown)\b/i.test(`${item.title} ${place}`)) return [];
-    return [{ item, date, place: place.toLowerCase() }];
-  }).sort((a, b) => a.date.localeCompare(b.date));
+    const illustrated = !!placePhoto({ title: item.title, place, near: item.city, dest: trip.destination, kind: item.kind });
+    return [{ item, date, place: place.toLowerCase(), illustrated }];
+  }).sort((a, b) => Number(b.illustrated) - Number(a.illustrated) || a.date.localeCompare(b.date));
 
   const highlights: typeof candidates = [];
   const places = new Set<string>();
@@ -193,7 +195,7 @@ function TripHighlights({ trip, access }: { trip: Trip; access: Access }) {
           <li key={item.id} className="min-w-0 snap-start">
             <a href={`#item-${item.id}`} className="group flex h-full flex-col border-b border-line pb-3 focus-visible:-outline-offset-3">
               <span className="relative block aspect-[4/3] overflow-hidden bg-sunken">
-                <img src={withAccess(itemPhotoUrl(item, trip), access)} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+                <PlaceImage src={withAccess(itemPhotoUrl(item, trip), access)} fallback={KIND_ICON[item.kind]} loading="lazy" decoding="async" className="size-full object-cover" />
               </span>
               <span className="mt-3 flex items-start justify-between gap-2">
                 <span className="min-w-0">
@@ -426,7 +428,7 @@ function Stop({ trip, item, row, access }: { trip: Trip; item: Item; row?: Row; 
           {showPhoto && (
             <span className={`relative flex aspect-video max-h-72 items-center justify-center overflow-hidden ${KIND_CHIP[item.kind]}`}>
               <Icon name={KIND_ICON[item.kind]} className="size-8" />
-              <img src={withAccess(itemPhotoUrl(item, trip), access)} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />
+              <PlaceImage src={withAccess(itemPhotoUrl(item, trip), access)} loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />
             </span>
           )}
           <JourneySummary item={item} trip={trip} />

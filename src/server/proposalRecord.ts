@@ -45,10 +45,16 @@ export function statusOf(row: ProposalRecord): Exclude<ProposalStatus, "draft"> 
 export async function loadProposal(id: string) {
   const raw = await getStore().readProposal(id);
   if (!raw) return null;
-  const row: ProposalRecord = JSON.parse(raw.payload);
+  const row: ProposalRecord & { destinationCoverRevision?: number } = JSON.parse(raw.payload);
   // A newer record that this server cannot understand must never fall back to
   // "new draft" or be silently overwritten during deployment rollback.
   if (row.schema !== 1) throw new Error("Unsupported proposal version.");
+  // A rollback can publish a new revision without understanding the marker.
+  // Never reapply a stale photo choice to that new publication.
+  if (row.destinationCoverRevision === row.revision && row.proposal.cover === "route" && row.settings.cover === "route") {
+    row.proposal.cover = row.settings.cover = "destination";
+  }
+  delete row.destinationCoverRevision;
   row.proposal = ProposalSchema.parse(row.proposal);
   return { row, stamp: raw.stamp };
 }
@@ -91,8 +97,14 @@ export async function commit(id: string, previous: string | null, row: ProposalR
   row.receipts = [receipt, ...row.receipts.slice(0, 255)];
   const deadline = deadlineOf(row.proposal);
   const ended = row.closedAt ?? deadline;
+  // Older readers have a strict allowlist of covers. Keep their schema intact
+  // so they can display a route-only cover and continue handling responses.
+  const stored = row.proposal.cover === "destination" ? {
+    ...row, destinationCoverRevision: row.revision,
+    proposal: { ...row.proposal, cover: "route" }, settings: { ...row.settings, cover: "route" },
+  } : row;
   return getStore().writeProposal(id, {
-    previous, owner: row.owner, payload: JSON.stringify(row), tripVersion: options.tripVersion,
+    previous, owner: row.owner, payload: JSON.stringify(stored), tripVersion: options.tripVersion,
     deadline: options.guest ? deadline : undefined,
     purgeAt: ended === undefined ? undefined : ended + retention,
   });

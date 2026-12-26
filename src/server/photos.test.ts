@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
@@ -212,5 +213,97 @@ describe("/api/photo", () => {
     const res = await ask("title=Railay%20Beach&dest=Krabi&kind=activity");
     expect(res.headers.get("location")).toMatch(/\/photo-placeholder\.jpg$/);
     expect((await ask("title=Night%20market&dest=Krabi&kind=stay")).headers.get("location")).toMatch(/\/hotel-room-night\.jpg$/);
+  });
+});
+
+describe("verified photo requests", () => {
+  it("serves known landscapes with no external requests and checks guide revocation before redirecting", async () => {
+    const url = `v=5&place=Hong%20Islands&dest=Krabi&kind=activity&trip=guatemala&token=${TOKEN}`;
+    expect((await ask(url)).status).toBe(204);
+    await getStore().claimPreview("guatemala", TOKEN);
+    const found = await ask(url);
+    expect(found.status).toBe(307);
+    expect(found.headers.get("location")).toBe("http://localhost/places/hong-island.jpg");
+    expect(found.headers.get("x-voyroo-photo")).toBe("place");
+    expect(found.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(found.headers.get("cache-control")).toContain("no-store");
+    await writeSession({ tripId: "guatemala", name: "Sam" });
+    await getStore().disablePreview("guatemala");
+    expect((await ask(url)).status).toBe(204);
+    expect((await ask("v=5&dest=Krabi&kind=destination&trip=guatemala")).status).toBe(204);
+    const cover = await ask("v=5&dest=Krabi&kind=destination");
+    expect(cover.headers.get("location")).toMatch(/\/places\/krabi\.jpg$/);
+    expect(cover.headers.get("x-voyroo-photo")).toBe("destination");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not send titles, street addresses, unsupported activities, or private identifiers to a provider", async () => {
+    await writeSession({ tripId: "guatemala", name: "Sam" });
+    for (const input of ["title=Sam%20Rivera", "place=12%20Private%20St", "place=Airport", "place=Krabi", "place=Hotel%20booking%20ABCD", "place=SEA&kind=flight", "place=Clinic"]) {
+      const res = await ask(`v=5&dest=Krabi&${input}`);
+      expect(res.status).toBe(204);
+      expect(res.headers.get("x-voyroo-photo")).toBe("none");
+      expect(res.headers.get("location")).toBeNull();
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("doesn't recycle earlier broad matches, other countries or generic stock when an exact match fails", async () => {
+    await writeSession({ tripId: "guatemala", name: "Sam" });
+    const where = "place=Harbour%20House&kind=stay&near=Harbour%20Road%2C%20Phuket&dest=Krabi";
+    expect((await ask(where)).status).toBe(200);
+    fetchMock.mockClear();
+    const theme = vi.fn(async () => "hotel room");
+    setThemeForTests(theme);
+    const none = await ask(`v=5&title=Personal%20trip&${where}`);
+    expect(none.status).toBe(204);
+    expect(none.headers.get("location")).toBeNull();
+    expect(theme).not.toHaveBeenCalled();
+    const searches = fetched().map((q) => decodeURIComponent(q));
+    expect(searches).toHaveLength(2);
+    expect(searches.every((q) => q.includes("Harbour House Phuket") && !/Personal|Road|Krabi|landscape/i.test(q))).toBe(true);
+  });
+
+  it("rejects bad bytes, missing rights, other places and inaccurate model matches before caching a usable image", async () => {
+    await writeSession({ tripId: "guatemala", name: "Sam" });
+    const real = readFileSync("public/places/krabi.jpg");
+    const check = vi.fn(async (img: { bytes: Uint8Array }) => img.bytes.length === real.length);
+    setPhotoCheckForTests(check);
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.startsWith("https://commons.wikimedia.org/")) return Response.json({ query: { pages: {
+        "1": { title: "File:Hill Park.jpg", imageinfo: [{ mime: "image/jpeg", thumburl: "https://img.example/nolicense.jpg" }] },
+        "2": { title: "File:Hill Park at night.jpg", imageinfo: [{ mime: "image/jpeg", thumburl: "https://img.example/broken.jpg", extmetadata: { LicenseShortName: { value: "CC0" } } }] },
+      } } });
+      if (url.startsWith("https://api.openverse.org/")) return Response.json({ results: [
+        { url: "https://img.example/unrelated.jpg", license: "cc0", title: "Nearby mountain" },
+        { url: "https://img.example/wrong-rights.jpg", license: "by-nc", title: "Hill Park" },
+        { url: "https://img.example/private.jpg", license: "cc0", title: "Hill Park", mature: true },
+        { url: GOOD, license: "cc0", title: "Hill Park in May" },
+      ] });
+      return new Response(url === GOOD ? real : WRONG, { headers: { "content-type": "image/jpeg" } });
+    });
+    const request = "v=5&place=Hill%20Park&near=Newtown&dest=Oldtown&kind=activity";
+    const good = await ask(request);
+    expect(good.status).toBe(200);
+    expect(good.headers.get("x-voyroo-photo")).toBe("place");
+    expect(good.headers.get("cache-control")).toContain("no-store");
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(fetched().filter((u) => !isSearch(u)).sort()).toEqual(["https://img.example/broken.jpg", GOOD]);
+    forgetPhotosForTests();
+    fetchMock.mockClear();
+    expect((await ask(request)).status).toBe(200);
+    expect(fetched()).toEqual([GOOD]);
+    setPhotoCheckForTests(async () => false);
+    expect((await ask(request.replace("Newtown", "Another"))).status).toBe(204);
+  });
+
+  it("keeps different non-Latin subjects and item kinds in separate cache entries", async () => {
+    await writeSession({ tripId: "guatemala", name: "Sam" });
+    for (const [place, kind] of [["東京タワー", "activity"], ["東京都庁", "activity"], ["東京都庁", "food"]]) {
+      fetchMock.mockClear();
+      await ask("v=5&kind=" + kind + "&dest=Tokyo&place=" + encodeURIComponent(place));
+      expect(fetched().some((url) => decodeURIComponent(url).includes(place))).toBe(true);
+    }
   });
 });

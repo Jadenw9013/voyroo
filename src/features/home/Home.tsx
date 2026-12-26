@@ -1,5 +1,6 @@
 "use client";
 
+import { PlaceImage } from "@/ui/PlaceImage";
 import Image from "next/image";
 import Link from "next/link";
 import { useRef } from "react";
@@ -97,13 +98,11 @@ function TripLibrary({ trips, serverNow, primary }: { trips: TripSummary[]; serv
       const days = daysBetween(trip.startDate, trip.endDate) + 1;
       const duration = current ? `Day ${daysBetween(trip.startDate, today) + 1} of ${days}` : days === 1 ? "1 day" : `${days} days`;
       const status = current ? "In progress" : phase === "past" ? "Past trip" : featured ? "Up next" : "Upcoming";
-      const cover = tripCoverUrl({ ...trip, destination: trip.name });
+      const cover = tripCoverUrl({ ...trip, destination: "" });
       return <li key={trip.id}>
         <Link href={`/t/${trip.id}${current ? "" : "/plan"}`} className={featured ? "library-entry library-lead" : "library-entry"}>
           <div className="library-photo cover-photo">
-            <Image src={cover} alt="" fill priority={featured && primary}
-              sizes={featured ? "(max-width: 700px) 100vw, 660px" : "(max-width: 700px) 32vw, 360px"}
-              unoptimized={cover.startsWith("http") || cover.startsWith("/api/")} className="object-cover" />
+            <PlaceImage src={cover} fallback="map" loading={featured && primary ? "eager":"lazy"} className="absolute inset-0 size-full object-cover" />
           </div>
           <div className="library-caption">
             <p className="library-status">{status} <span aria-hidden="true">·</span> {duration}</p>

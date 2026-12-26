@@ -1,12 +1,11 @@
-/* eslint-disable @next/next/no-img-element -- pictures come through our own photo and thumbnail routes */
+import { PlaceImage } from "./PlaceImage";
 import type { ItemKind, Journey } from "@/domain/types";
 import { KIND_LABEL } from "./badges";
 import { Icon, KIND_ICON } from "./Icon";
 
 /*
  * The picture at the start of a stop's row: what the place looks like. Since
- * the photo route only returns pictures confirmed to show the place (or a
- * stand-in for the destination), this is information, not decoration.
+ * the photo route only returns pictures matched to the place, this is information, not decoration.
  *
  * - Stays, activities and food get the photo; flights and transfers keep
  *   their icon tile, since a plane picture says nothing a plane icon doesn't.
@@ -35,7 +34,7 @@ export function StopMedia({ kind, src, mode }: { kind: ItemKind; src?: string | 
     <span className="relative size-(--itinerary-thumb) shrink-0">
       <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-sm bg-sunken text-muted">
         <Icon name={KIND_ICON[kind]} className="size-6" />
-        <img src={src} alt="" width={48} height={48} loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />
+        <PlaceImage src={src} width={48} height={48} loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />
       </span>
       <span className="chip absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-sm bg-surface text-ink ring-2 ring-canvas" title={KIND_LABEL[kind]}>
         <Icon name={KIND_ICON[kind]} className="size-3.5" />

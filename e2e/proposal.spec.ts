@@ -312,3 +312,86 @@ test("a one-day invite works with a failed photo, enlarged text and independent 
     await context.close();
   }
 });
+
+test("invitation scenes use only the reviewed route and approved highlights", async ({ page, browser, baseURL }) => {
+  await organizer(page, baseURL!);
+  const result = await page.request.post("/api/trips", {
+    data: {
+      name: "Weekend on the coast",
+      destination: "Krabi, Thailand",
+      startDate: "2031-05-01",
+      endDate: "2031-05-04",
+      tz: "Asia/Bangkok",
+      currency: "THB",
+      me: "River",
+      passcode: "sample-only",
+    },
+  });
+  expect(result.ok()).toBe(true);
+  const root = "/api/t/" + (await result.json()).id;
+  const stops = [
+    { id: "bay", title: "Railay Beach" },
+    { id: "kayak", title: "Kayaking at Ao Thalane" },
+  ];
+  const ops = [...stops, { id: "hidden", title: "Maya Bay" }].map((s, i) => ({
+    op: "item.add",
+    item: { ...s, kind: "activity", notes: "PRIVATE-ADDRESS", start: { date: "2031-05-0" + (i + 1), time: "10:00" } },
+  }));
+  expect((await page.request.post(root + "/ops", { data: { ops } })).ok()).toBe(true);
+  const pub = await page.request.post(root + "/proposal", {
+    data: {
+      action: "publish",
+      version: 0,
+      tripVersion: 2,
+      key: crypto.randomUUID(),
+      settings: {
+        title: "A weekend in Krabi",
+        summary: "Two mornings on the water.",
+        caveat: "",
+        route: ["Krabi, Thailand"],
+        cover: "destination",
+        focus: 50,
+        questions: ["note"],
+        ptoDays: 2,
+        highlightIds: stops.map((s) => s.id),
+        optionalIds: [],
+        stops,
+        showBudget: false,
+      },
+    },
+  });
+  expect(pub.ok()).toBe(true);
+  const path = ((await pub.json()) as OwnerView).path!;
+  const context = await browser.newContext({ baseURL, viewport: phone, reducedMotion: "reduce", colorScheme: "dark" });
+  try {
+    const friend = await context.newPage();
+    const requested: string[] = [];
+    friend.on("request", (request) => {
+      if (request.resourceType() === "image") requested.push(new URL(request.url()).pathname);
+    });
+    await friend.goto(path);
+    await expect(friend.locator(".invite-photo img")).toHaveJSProperty("src", new URL("/places/krabi.jpg", baseURL).href);
+    await friend.getByRole("button", { name: "Play highlights" }).click();
+    const dialog = friend.getByRole("dialog", { name: "Trip highlights" });
+    const next = dialog.getByRole("button", { name: "Next slide" });
+    await next.click();
+    await expect(dialog.getByRole("img", { name: /Map of Krabi/ })).toBeVisible();
+    await expect(dialog).not.toContainText("Maya Bay");
+    await next.click();
+    await expect(dialog.locator(".folio-photo")).toHaveAttribute("src", "/places/railay.jpg");
+    await expect(dialog.locator(".folio-photo")).toHaveCSS("opacity", "1");
+    if (process.env.VOYROO_STORY_SHOTS) await friend.screenshot({ path: process.env.VOYROO_STORY_SHOTS + "/invite-phone.jpg" });
+    await dialog.getByRole("button", { name: "Show on map" }).click();
+    await expect(dialog.getByRole("img", { name: /Railay Beach \(highlighted\)/ })).toBeVisible();
+    await next.click();
+    await expect(dialog.locator(".folio-photo")).toHaveAttribute("src", "/places/ao-thalane.jpg");
+    await next.click();
+    await expect(dialog.locator(".folio-calendar")).toBeVisible();
+    await next.click();
+    await expect(dialog.getByRole("button", { name: "Respond", exact: true })).toBeInViewport();
+    await accessible(friend);
+    expect(requested.some((path) => path.startsWith("/api/photo") || path.includes("maya-bay"))).toBe(false);
+  } finally {
+    await context.close();
+  }
+});
