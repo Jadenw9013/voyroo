@@ -1,4 +1,5 @@
 import { localityOf } from "./geo";
+import { photoSearchLabel, placePhoto, publicPhotoLocality } from "./placePhotos";
 import type { Contact, Item, LinkKind, Place, Trip } from "./types";
 
 /*
@@ -159,26 +160,29 @@ const GUATEMALA_STOCK_COVERS = new Set([
 
 /** Contextually accurate cover photo URL for a trip. */
 export function tripCoverUrl(trip: Pick<Trip, "id" | "name" | "destination" | "cover">): string {
-  const isGuatemala = trip.id === "guatemala" || /guatemala|atitl[aá]n|antigua/i.test(`${trip.destination} ${trip.name}`);
-  if (trip.cover && (isGuatemala || !GUATEMALA_STOCK_COVERS.has(trip.cover))) {
-    return trip.cover.replace(/&w=800&h=600&c=7/g, "");
+  const isGuatemala = trip.id === "guatemala" || /\bguatemala\b|atitl[aá]n/i.test(trip.destination || trip.name);
+  // The old image-search endpoint sometimes returned unrelated trending results.
+  const staleSearch = /^https?:\/\/(?:[\w-]+\.)*bing\.(?:net|com)\//i.test(trip.cover ?? "");
+  if (trip.cover && !staleSearch && (isGuatemala || !GUATEMALA_STOCK_COVERS.has(trip.cover))) {
+    return trip.cover;
   }
-  const dest = trip.destination || trip.name;
-  return `/api/photo?title=${encodeURIComponent(trip.name)}&dest=${encodeURIComponent(dest)}&kind=destination&v=4`;
+  const dest = photoSearchLabel(trip.destination) || placePhoto({ dest: trip.name, kind: "destination" })?.label || "";
+  return `/api/photo?dest=${encodeURIComponent(dest)}&kind=destination&v=5`;
 }
 
 /**
  * Contextually accurate photo URL for a specific itinerary item or saved place.
  * `near` is the item's own town from its address, so a class in Phuket on a
- * Krabi trip is pictured in Phuket. v4: near and the activity's theme.
+ * Krabi trip is pictured in Phuket. Titles are used only to select local scenes.
  */
 export function itemPhotoUrl(item: Item, trip: Pick<Trip, "id" | "destination">, idx = 0): string {
   const withImg = item.links?.find((l) => l.image);
   if (withImg) {
     return `/api/t/${encodeURIComponent(trip.id)}/thumb?item=${encodeURIComponent(item.id)}&link=${encodeURIComponent(withImg.id)}`;
   }
-  const place = item.place?.name || item.place?.address || "";
-  const near = localityOf(item.place);
-  return `/api/photo?title=${encodeURIComponent(item.title)}&place=${encodeURIComponent(place)}&dest=${encodeURIComponent(trip.destination)}${near ? `&near=${encodeURIComponent(near)}` : ""}&kind=${encodeURIComponent(item.kind)}&idx=${idx}&v=4`;
+  const near = photoSearchLabel(item.city) || publicPhotoLocality(localityOf(item.place));
+  const dest = photoSearchLabel(trip.destination);
+  const scene = placePhoto({ title: item.title, place: item.place?.name, near, dest, kind: item.kind });
+  const place = scene?.label || photoSearchLabel(item.place?.name);
+  return `/api/photo?place=${encodeURIComponent(place)}&dest=${encodeURIComponent(dest)}${near ? `&near=${encodeURIComponent(near)}` : ""}&kind=${encodeURIComponent(item.kind)}&idx=${idx}&v=5`;
 }
-

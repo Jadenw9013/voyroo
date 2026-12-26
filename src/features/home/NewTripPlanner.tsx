@@ -1,6 +1,7 @@
 "use client";
 
-import Image from "next/image";
+import { PlaceImage } from "@/ui/PlaceImage";
+import { tripCoverUrl } from "@/domain/links";
 import dynamic from "next/dynamic";
 import { btn } from "@/ui/kit";
 import Link from "next/link";
@@ -157,14 +158,7 @@ export function NewTripPlanner({ account, initialName, initialSnapshot }: { acco
       </> : <>
         {draft.destination && (
           <div className="preview-photo">
-            <Image
-              src={`/api/photo?title=${encodeURIComponent(draft.name || draft.destination)}&dest=${encodeURIComponent(draft.destination)}&kind=destination&v=4`}
-              alt=""
-              fill
-              sizes="(max-width: 850px) 100vw, 420px"
-              unoptimized
-              className="size-full object-cover object-center"
-            />
+            <PlaceImage fallback="map" src={tripCoverUrl({ id: "", name: "", destination: draft.destination })} className="absolute inset-0 size-full object-cover object-center" />
             <span className="preview-photo-caption">
               <Icon name="pin" className="size-4" />
               {draft.destination}

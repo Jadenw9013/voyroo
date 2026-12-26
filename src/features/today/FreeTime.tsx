@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { PlaceImage } from "@/ui/PlaceImage";
 import { useState } from "react";
 import type { View } from "@/client/router";
 import { useTrip } from "@/client/store";
@@ -33,7 +33,7 @@ export function FreeTime({ day, go }: { day: string; go: (view: View) => void })
       </div>
       {idea && <div aria-live="polite">
         <button type="button" className="flex w-full items-center gap-4 text-left hover:text-accent" onClick={() => go({ tab: "item", itemId: idea.id })}>
-          <Image unoptimized width={108} height={84} alt="" src={itemPhotoUrl(idea, trip)} className="h-20 w-24 rounded-sm bg-sunken object-cover" />
+          <PlaceImage fallback="compass" width={108} height={84} src={itemPhotoUrl(idea, trip)} className="h-20 w-24 rounded-sm bg-sunken object-cover" />
           <span className="min-w-0 flex-1">
             <span className="block text-sm text-muted">From your saved ideas</span>
             <span className="text-lg font-semibold wrap-anywhere">{idea.title}</span>

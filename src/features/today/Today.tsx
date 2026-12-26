@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { PlaceImage } from "@/ui/PlaceImage";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { dayRows, nightOf, nights, nowNext, phase, stayOn, toBook, tripDays, tripToday, type Row } from "@/domain/derive";
 import { dayCity, endpoint, isLeg, isPlanned } from "@/domain/journey";
@@ -71,7 +71,7 @@ export function Today({ day: chosen, go, serverNow, onFind, onShare }: {
           <button type="button" className={btn.secondary} onClick={() => go({ tab: "today" })}>Back to today</button>
         ) : (
           <div className="cover-photo relative h-20 w-[30%] max-w-80 shrink-0 overflow-hidden rounded-sm bg-sunken sm:h-28 lg:h-32">
-            <Image src={cover} alt="" fill priority sizes="(min-width: 1200px) 320px, 30vw" unoptimized={cover.startsWith("http") || cover.startsWith("/api/")} className="object-cover" />
+            <PlaceImage src={cover} fallback="map" loading="eager" className="absolute inset-0 size-full object-cover" />
           </div>
         )}
       </header>

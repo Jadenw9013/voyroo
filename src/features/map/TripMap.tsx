@@ -1,5 +1,6 @@
 "use client";
 
+import { PlaceImage } from "@/ui/PlaceImage";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { groundLine, hasCoords, locatable, roundCoord, stopsFor, unplaced, type LatLng, type Stop } from "@/domain/geo";
 import { directionsUrl, itemPhotoUrl, mapsSearchUrl, routeUrl } from "@/domain/links";
@@ -513,8 +514,7 @@ export function PinCard({ stop, trip, onClose, onOpen, photo = (src) => src }: {
   return (
     <CardShell title={titleOf(stop)} onClose={onClose}>
       <div className="flex gap-3">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={photo(itemPhotoUrl(item, trip))} alt="" loading="lazy" className="cover-photo size-20 shrink-0 rounded-xl bg-sunken object-cover" />
+        <PlaceImage fallback="pin" src={photo(itemPhotoUrl(item, trip))} loading="lazy" className="cover-photo size-20 shrink-0 rounded-xl bg-sunken object-cover" />
         <div className="flex min-w-0 flex-col gap-1.5">
           <p className="text-sm text-muted">{whenWords(stop, trip)}</p>
           {(stop.place?.name || stop.place?.address) && <p className="wrap-anywhere">{stop.place.address || stop.place.name}</p>}

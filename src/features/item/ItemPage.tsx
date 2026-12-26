@@ -1,5 +1,6 @@
 "use client";
 
+import { PlaceImage } from "@/ui/PlaceImage";
 import { useState, type ReactNode } from "react";
 import { tripDays } from "@/domain/derive";
 import { newId } from "@/domain/ids";
@@ -85,8 +86,7 @@ export function ItemPage({ itemId, back, go }: { itemId: string; back: () => voi
       <header className="flex flex-col gap-3">
         {coverUrl && (
           <div className="cover-photo aspect-[3/1] max-h-72 overflow-hidden bg-sunken">
-            {/* eslint-disable-next-line @next/next/no-img-element -- through our own route; not worth the image optimizer */}
-            <img src={coverUrl} alt="" loading="lazy" className="size-full object-cover" />
+            <PlaceImage fallback="pin" src={coverUrl} loading="lazy" className="size-full object-cover" />
           </div>
         )}
         <button type="button" onClick={() => setEdit("title")} className="group flex items-start gap-3 text-left">
